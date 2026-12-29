@@ -23,7 +23,7 @@ jobs:
         shell: bash
     steps:
       - name: Install build dependencies
-        run: pacman -Syu --noconfirm --needed git pkgconf gtk4 wayland wayland-protocols libxkbcommon libxtst libx11
+        run: pacman -Syu --noconfirm --needed git pkgconf gtk4 wayland wayland-protocols libxkbcommon libxtst libx11 libxcb
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -36,7 +36,7 @@ jobs:
         run: |
           mkdir -p dist
           tar -czf dist/slatejump-x86_64-linux.tar.gz \
-            scripts/install.sh scripts/slatejump assets/icon.png zig-out/bin/slatejump
+            scripts/install.sh scripts/slatejump assets/icon.png gnome native/wlr-foreign-toplevel-management.xml zig-out/bin/slatejump
           gzip -n -c zig-out/bin/slatejump > dist/slatejump-x86_64-linux.gz
       - uses: actions/upload-artifact@v4
         with:
@@ -46,7 +46,7 @@ jobs:
 
   macos:
     name: macOS Apple Silicon
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
         with:

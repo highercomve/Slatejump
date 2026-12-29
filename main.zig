@@ -56,7 +56,7 @@ const State = struct {
         var other: ?providers.Catalog = if (mode == .apps) null else providers.load(self.allocator, self.io, mode) catch |err| blk: {
             if (err == error.OutOfMemory) return err;
             std.log.warn("launcher source: {s}", .{@errorName(err)});
-            message = if (mode == .clipboard) "Clipboard history is unavailable" else "Window list is unavailable";
+            message = providers.load_error_message(mode, err);
             break :blk null;
         };
         errdefer if (other) |*catalog| catalog.deinit();
@@ -124,10 +124,8 @@ fn boot(engine: *ui.Engine) !void {
         .{ .name = "update_label", .value = update_label() },
     });
     engine.tree.root = engine.tree.get(base);
-    if (comptime !providers.has_hyprland_providers) {
+    if (comptime !providers.has_clipboard_history) {
         try ui.setVisible(&engine.tree, id("clipboard"), false);
-        try ui.setVisible(&engine.tree, id("windows"), false);
-        try ui.setVisible(&engine.tree, id("provider-shortcuts"), false);
     }
     state.apps = try providers.load(state.allocator, state.io, .apps);
     try state.matches.ensureTotalCapacity(state.allocator, state.entries().len);
@@ -142,7 +140,7 @@ fn focus_search(engine: *ui.Engine, _: u32) !void {
 }
 
 fn select_mode(engine: *ui.Engine, mode: providers.Mode) !void {
-    if (!providers.has_hyprland_providers and mode != .apps) return;
+    if (!providers.has_clipboard_history and mode == .clipboard) return;
     if (mode == state.mode) return;
     try state.change_mode(mode);
     try search(engine);
@@ -303,7 +301,10 @@ fn activate() !void {
         try providers.copy(state.io, state.result[0..state.result_len], "text/plain;charset=utf-8");
     } else {
         const index = state.matches.items[state.selected - @intFromBool(state.result_len != 0)];
-        try providers.activate(state.allocator, state.io, state.mode, state.entries()[index].value);
+        const entry = state.entries()[index];
+        if (state.mode == .windows) {
+            if (state.other) |*catalog| try catalog.focus(entry.window_id) else return;
+        } else try providers.activate(state.allocator, state.io, state.mode, entry.value);
     }
     oriel.App.quit(0);
 }
@@ -360,13 +361,17 @@ fn handle_key(engine: *ui.Engine, payload: []const u8) !bool {
     const key = parsed.value.array.items[0];
     if (key != .string) return false;
     const eq = std.mem.eql;
-    if (eq(u8, key.string, "Tab") and providers.has_hyprland_providers) {
+    if (eq(u8, key.string, "Tab")) {
         const args = parsed.value.array.items;
         const modifiers = if (args.len > 1 and args[1] == .integer) args[1].integer else 0;
         if (modifiers & ~@as(i64, 1) != 0) return false;
-        const modes = [_]providers.Mode{ .apps, .clipboard, .windows };
+        const modes: []const providers.Mode = if (providers.has_clipboard_history)
+            &.{ .apps, .clipboard, .windows }
+        else
+            &.{ .apps, .windows };
+        const index = std.mem.indexOfScalar(providers.Mode, modes, state.mode) orelse unreachable;
         const step: usize = if (modifiers & 1 != 0) modes.len - 1 else 1;
-        try select_mode(engine, modes[(@intFromEnum(state.mode) + step) % modes.len]);
+        try select_mode(engine, modes[(index + step) % modes.len]);
         return true;
     }
     if (eq(u8, key.string, "Escape")) oriel.App.quit(0) else if (eq(u8, key.string, "Enter"))

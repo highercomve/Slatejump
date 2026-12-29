@@ -1,5 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
+const windows_native = @import("window_source.zig");
 const Allocator = std.mem.Allocator;
 
 const AppInfo = opaque {};
@@ -28,20 +29,28 @@ extern "glib-2.0" fn g_free(?*anyopaque) void;
 extern "gobject-2.0" fn g_object_unref(?*anyopaque) void;
 
 pub const Mode = enum { apps, clipboard, windows };
-pub const has_hyprland_providers = builtin.os.tag == .linux;
+pub const has_clipboard_history = builtin.os.tag == .linux;
 pub const Entry = struct {
     title: []const u8,
     detail: []const u8 = "",
     icon: []const u8 = "",
     desktop_class: []const u8 = "",
+    window_id: u32 = 0,
     value: []const u8,
 };
 
 pub const Catalog = struct {
     arena: std.heap.ArenaAllocator,
     entries: []const Entry,
+    window_source: ?windows_native.Source = null,
+
+    pub fn focus(self: *Catalog, id: u32) !void {
+        const source = self.window_source orelse return error.WindowUnavailable;
+        try source.focus(id);
+    }
 
     pub fn deinit(self: *Catalog) void {
+        if (self.window_source) |*source| source.deinit();
         self.arena.deinit();
         self.* = undefined;
     }
@@ -53,32 +62,44 @@ const command_timeout: std.Io.Timeout = .{
     .duration = .{ .raw = .fromMilliseconds(1200), .clock = .awake },
 };
 
-const Source = union(Mode) { apps: void, clipboard: []const u8, windows: []const u8 };
-
 pub fn load(allocator: Allocator, io: std.Io, mode: Mode) !Catalog {
+    if (mode == .windows) return load_windows(allocator);
     if (comptime builtin.os.tag == .macos) {
         if (mode != .apps) return error.ProviderUnavailable;
         return mac_apps(allocator, io);
     }
-    if (mode == .apps) return build_catalog(allocator, .apps);
-    const output = switch (mode) {
-        .apps => unreachable,
-        .clipboard => try capture(allocator, io, &.{ "cliphist", "list" }, 2 * 1024 * 1024),
-        .windows => try capture(allocator, io, &.{ "hyprctl", "-j", "clients" }, 4 * 1024 * 1024),
-    };
-    defer allocator.free(output);
-    return build_catalog(allocator, if (mode == .clipboard) .{ .clipboard = output } else .{ .windows = output });
-}
-
-fn build_catalog(allocator: Allocator, source: Source) !Catalog {
     var arena: std.heap.ArenaAllocator = .init(allocator);
     errdefer arena.deinit();
-    const entries = switch (source) {
-        .apps => if (comptime has_hyprland_providers) try apps(arena.allocator()) else return error.ProviderUnavailable,
-        .clipboard => |output| try clipboard(arena.allocator(), output),
-        .windows => |output| try windows(allocator, arena.allocator(), output),
+    const entries = switch (mode) {
+        .apps => try apps(arena.allocator()),
+        .clipboard => blk: {
+            const output = try capture(allocator, io, &.{ "cliphist", "list" }, 2 * 1024 * 1024);
+            defer allocator.free(output);
+            break :blk try clipboard(arena.allocator(), output);
+        },
+        .windows => unreachable,
     };
     return .{ .arena = arena, .entries = entries };
+}
+
+pub fn load_error_message(mode: Mode, err: anyerror) []const u8 {
+    if (mode == .clipboard) return "Clipboard history is unavailable";
+    if (err == error.AccessibilityNotGranted) return "Allow Slatejump in Privacy & Security → Accessibility";
+    if (std.c.getenv("XDG_CURRENT_DESKTOP")) |desktop| {
+        if (std.ascii.findIgnoreCase(std.mem.span(desktop), "GNOME") != null)
+            return "Enable the Slatejump Window Access extension";
+    }
+    return "Window switching is unavailable in this session";
+}
+
+fn load_windows(allocator: Allocator) !Catalog {
+    var source = try windows_native.Source.load(allocator);
+    errdefer source.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    errdefer arena.deinit();
+    const owned = arena.allocator();
+    const entries = try window_entries(owned, try source.list(owned));
+    return .{ .arena = arena, .entries = entries, .window_source = source };
 }
 
 fn text(source: []const u8, fallback: []const u8) []const u8 {
@@ -181,34 +202,26 @@ fn clipboard(arena: Allocator, output: []const u8) ![]Entry {
     return entries.toOwnedSlice(arena);
 }
 
-const Window = struct {
-    address: []const u8,
-    title: []const u8,
-    class: []const u8,
-    initialClass: []const u8 = "",
-    mapped: bool,
-    hidden: bool,
-};
-
-fn windows(allocator: Allocator, arena: Allocator, output: []const u8) ![]Entry {
-    const parsed = try std.json.parseFromSlice([]Window, allocator, output, .{ .ignore_unknown_fields = true });
-    defer parsed.deinit();
-    var entries: std.ArrayList(Entry) = .empty;
-    for (parsed.value[0..@min(parsed.value.len, max_entries)]) |window| {
-        if (!window.mapped or window.hidden or !std.mem.startsWith(u8, window.address, "0x")) continue;
-        _ = std.fmt.parseUnsigned(u64, window.address[2..], 16) catch continue;
-        try entries.append(arena, .{
-            .title = try arena.dupe(u8, text(window.title, text(window.class, "Window"))),
-            .detail = try arena.dupe(u8, text(window.class, "")),
-            .desktop_class = try arena.dupe(u8, text(window.initialClass, "")),
-            .value = try arena.dupe(u8, window.address),
-        });
+fn window_entries(arena: Allocator, windows: []const windows_native.Window) ![]Entry {
+    const entries = try arena.alloc(Entry, windows.len);
+    for (windows, entries) |window, *entry| {
+        entry.* = .{
+            .title = text(window.title, text(window.app, "Window")),
+            .detail = text(window.app, ""),
+            .value = "",
+            .window_id = window.id,
+            .icon = window.icon,
+        };
     }
-    return entries.toOwnedSlice(arena);
+    return entries;
 }
 
 pub fn window_icon(entries: []const Entry, window: Entry) []const u8 {
-    const class = if (window.desktop_class.len != 0) window.desktop_class else window.detail;
+    if (window.icon.len != 0) return window.icon;
+    const class = if (std.ascii.endsWithIgnoreCase(window.detail, ".desktop"))
+        window.detail[0 .. window.detail.len - ".desktop".len]
+    else
+        window.detail;
     if (class.len == 0) return "";
     var suffix_match: []const u8 = "";
     for (entries) |entry| {
@@ -253,7 +266,7 @@ pub fn activate(allocator: Allocator, io: std.Io, mode: Mode, value: []const u8)
             defer if (mime) |ptr| g_free(ptr);
             try copy(io, data, if (mime) |ptr| std.mem.span(ptr) else "application/octet-stream");
         },
-        .windows => try focus_window(allocator, io, value),
+        .windows => return error.WindowUnavailable,
     }
 }
 
@@ -273,23 +286,6 @@ fn restore_variable(context: *LaunchContext, name: [*:0]const u8, saved: [*:0]co
         g_app_launch_context_unsetenv(context, name);
     }
     g_app_launch_context_unsetenv(context, saved);
-}
-
-fn focus_window(allocator: Allocator, io: std.Io, address: []const u8) !void {
-    // Only encode a validated numeric address in the Lua dispatcher.
-    if (!std.mem.startsWith(u8, address, "0x")) return error.InvalidWindow;
-    const numeric = try std.fmt.parseUnsigned(u64, address[2..], 16);
-    var buffer: [96]u8 = undefined;
-    const lua = try std.fmt.bufPrint(&buffer, "hl.dsp.focus({{window = \"address:0x{x}\"}})", .{numeric});
-    const modern = capture(allocator, io, &.{ "hyprctl", "dispatch", lua }, 8192) catch |err| if (err == error.CommandFailed) null else return err;
-    if (modern) |response| {
-        defer allocator.free(response);
-        if (std.mem.eql(u8, std.mem.trim(u8, response, " \r\n"), "ok")) return;
-    }
-    const legacy = try std.fmt.bufPrint(&buffer, "address:0x{x}", .{numeric});
-    const response = try capture(allocator, io, &.{ "hyprctl", "dispatch", "focuswindow", legacy }, 8192);
-    defer allocator.free(response);
-    if (!std.mem.eql(u8, std.mem.trim(u8, response, " \r\n"), "ok")) return error.FocusFailed;
 }
 
 fn capture(allocator: Allocator, io: std.Io, argv: []const []const u8, limit: usize) ![]u8 {
@@ -325,33 +321,29 @@ pub fn copy(io: std.Io, bytes: []const u8, mime: []const u8) !void {
 }
 
 test "clipboard catalog releases its entries on allocation failure" {
-    try @import("zigward").checkErrorPaths(check_catalog, .{
-        @as(Source, .{ .clipboard = "8\tProject notes\nbad\tInvalid ID\n4\tEarlier item\n" }),
-        "8",
-        "Project notes",
-        @as(usize, 2),
+    try @import("zigward").checkErrorPaths(check_clipboard, .{
+        "8\tProject notes\nbad\tInvalid ID\n4\tEarlier item\n",
     });
 }
 
-test "window catalog releases temporary JSON and entries on allocation failure" {
-    const json =
-        \\[{"address":"0x123","title":"Notes","class":"editor","mapped":true,"hidden":false},
-        \\ {"address":"0x234","title":"Hidden","class":"editor","mapped":true,"hidden":true}]
-    ;
-    try @import("zigward").checkErrorPaths(check_catalog, .{
-        @as(Source, .{ .windows = json }),
-        "0x123",
-        "Notes",
-        @as(usize, 1),
-    });
+fn check_clipboard(allocator: Allocator, input: []const u8) !void {
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const entries = try clipboard(arena.allocator(), input);
+    try std.testing.expectEqual(@as(usize, 2), entries.len);
+    try std.testing.expectEqualStrings("8", entries[0].value);
+    try std.testing.expectEqualStrings("Project notes", entries[0].title);
 }
 
-fn check_catalog(allocator: Allocator, source: Source, value: []const u8, title: []const u8, count: usize) !void {
-    var catalog = try build_catalog(allocator, source);
-    defer catalog.deinit();
-    try std.testing.expectEqual(count, catalog.entries.len);
-    try std.testing.expectEqualStrings(value, catalog.entries[0].value);
-    try std.testing.expectEqualStrings(title, catalog.entries[0].title);
+test "window entries preserve the native window ID even when titles match" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const entries = try window_entries(arena.allocator(), &.{
+        .{ .id = 11, .title = "Notes", .app = "Editor" },
+        .{ .id = 12, .title = "Notes", .app = "Editor" },
+    });
+    try std.testing.expectEqual(@as(u32, 11), entries[0].window_id);
+    try std.testing.expectEqual(@as(u32, 12), entries[1].window_id);
 }
 
 test "window icons prefer an exact desktop match over a suffix match" {
@@ -361,7 +353,7 @@ test "window icons prefer an exact desktop match over a suffix match" {
         .{ .title = "Terminal", .value = "com.example.Terminal.desktop", .desktop_class = "Term", .icon = "terminal" },
     };
     try std.testing.expectEqualStrings("editor-native", window_icon(&apps_catalog, .{ .title = "Notes", .value = "0x1", .detail = "Editor" }));
-    try std.testing.expectEqualStrings("terminal", window_icon(&apps_catalog, .{ .title = "Shell", .value = "0x2", .detail = "Shell", .desktop_class = "Term" }));
+    try std.testing.expectEqualStrings("terminal", window_icon(&apps_catalog, .{ .title = "Shell", .value = "0x2", .detail = "Term.desktop" }));
     try std.testing.expectEqualStrings("editor-flatpak", window_icon(apps_catalog[0..1], .{ .title = "Notes", .value = "0x3", .detail = "Editor" }));
     try std.testing.expectEqualStrings("unknown", window_icon(&apps_catalog, .{ .title = "Other", .value = "0x4", .detail = "unknown" }));
 }

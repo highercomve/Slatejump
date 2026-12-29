@@ -1,6 +1,6 @@
 const std = @import("std");
 const oriel = @import("oriel");
-const roots: []const []const u8 = &.{ "build.zig", "main.zig", "providers.zig", "calculator.zig", "updates.zig", "icons.zig" };
+const roots: []const []const u8 = &.{ "build.zig", "main.zig", "providers.zig", "calculator.zig", "updates.zig", "icons.zig", "window_source.zig", "apple.zig" };
 const generated: []const []const u8 = &.{ "zig-pkg", ".zig-cache", "zig-out" };
 
 pub fn build(b: *std.Build) void {
@@ -50,7 +50,7 @@ pub fn build(b: *std.Build) void {
         .package = .{
             .id = app_id,
             .name = "Slatejump",
-            .summary = "Keyboard launcher for Hyprland and macOS",
+            .summary = "Keyboard launcher for Linux and macOS",
             .categories = "Utility;",
             .version = package.version,
         },
@@ -60,6 +60,7 @@ pub fn build(b: *std.Build) void {
         link_gio(launcher.exe.root_module);
         launcher.exe.root_module.linkSystemLibrary("gtk4", .{});
         launcher.exe.root_module.linkSystemLibrary("gdk-pixbuf-2.0", .{});
+        add_linux_windows(b, launcher.exe.root_module);
     }
 
     const tests = b.addTest(.{ .root_module = b.createModule(.{
@@ -92,6 +93,8 @@ pub fn build(b: *std.Build) void {
             .{ .name = "ui", .paths = &.{"main.zig"}, .thin = true },
             .{ .name = "providers", .paths = &.{"providers.zig"} },
             .{ .name = "icons", .paths = &.{"icons.zig"} },
+            .{ .name = "windows", .paths = &.{"window_source.zig"} },
+            .{ .name = "apple", .paths = &.{"apple.zig"} },
             .{ .name = "updater", .paths = &.{"updates.zig"} },
             .{ .name = "calculator", .paths = &.{"calculator.zig"} },
         },
@@ -102,4 +105,20 @@ fn link_gio(module: *std.Build.Module) void {
     module.linkSystemLibrary("gio-2.0", .{});
     module.linkSystemLibrary("gobject-2.0", .{});
     module.linkSystemLibrary("glib-2.0", .{});
+}
+
+fn add_linux_windows(b: *std.Build, module: *std.Build.Module) void {
+    const protocol = b.path("native/wlr-foreign-toplevel-management.xml");
+    const header = b.addSystemCommand(&.{ "wayland-scanner", "client-header" });
+    header.addFileArg(protocol);
+    const include = header.addOutputFileArg("wlr-foreign-toplevel-management.h");
+    const code = b.addSystemCommand(&.{ "wayland-scanner", "private-code" });
+    code.addFileArg(protocol);
+    const generated_code = code.addOutputFileArg("wlr-foreign-toplevel-management.c");
+
+    module.addIncludePath(include.dirname());
+    module.addCSourceFile(.{ .file = generated_code, .flags = &.{} });
+    module.addCSourceFile(.{ .file = b.path("native/windows-linux.c"), .flags = &.{ "-Wall", "-Wextra" } });
+    module.linkSystemLibrary("wayland-client", .{});
+    module.linkSystemLibrary("xcb", .{});
 }

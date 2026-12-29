@@ -78,51 +78,33 @@ const linux = struct {
 };
 
 const macos = struct {
-    const Object = ?*anyopaque;
+    const apple = @import("apple.zig");
+    const Object = apple.Object;
+    const send = apple.send;
     const Point = extern struct { x: f64, y: f64 };
     const Size = extern struct { width: f64, height: f64 };
     const Rect = extern struct { origin: Point, size: Size };
 
-    extern "objc" fn objc_getClass([*:0]const u8) Object;
-    extern "objc" fn sel_registerName([*:0]const u8) Object;
-    extern "objc" fn objc_msgSend() void;
-    extern "objc" fn objc_release(Object) void;
-    extern "objc" fn objc_autoreleasePoolPush() Object;
-    extern "objc" fn objc_autoreleasePoolPop(Object) void;
-
-    fn send(comptime Result: type, receiver: Object, selector: [*:0]const u8, args: anytype) Result {
-        const fields = @typeInfo(@TypeOf(args)).@"struct".fields;
-        const Fn = comptime blk: {
-            var types: [2 + fields.len]type = undefined;
-            types[0] = Object;
-            types[1] = Object;
-            for (fields, 2..) |field, i| types[i] = field.type;
-            break :blk @Fn(&types, &@splat(.{}), Result, .{ .@"callconv" = .c });
-        };
-        const invoke: *const Fn = @ptrCast(&objc_msgSend);
-        return @call(.auto, invoke, .{ receiver, sel_registerName(selector) } ++ args);
-    }
-
     fn load(allocator: Allocator, path: []const u8) !?[]u8 {
         if (!std.fs.path.isAbsolute(path)) return null;
-        const pool = objc_autoreleasePoolPush();
-        defer objc_autoreleasePoolPop(pool);
-        const name = send(Object, send(Object, objc_getClass("NSString"), "alloc", .{}), "initWithBytes:length:encoding:", .{
+        const pool = apple.objc_autoreleasePoolPush();
+        defer apple.objc_autoreleasePoolPop(pool);
+        const name = send(Object, send(Object, apple.objc_getClass("NSString"), "alloc", .{}), "initWithBytes:length:encoding:", .{
             path.ptr, path.len, @as(c_ulong, 4), // UTF-8
         }) orelse return null;
-        defer objc_release(name);
-        const workspace = send(Object, objc_getClass("NSWorkspace"), "sharedWorkspace", .{});
+        defer apple.objc_release(name);
+        const workspace = send(Object, apple.objc_getClass("NSWorkspace"), "sharedWorkspace", .{});
         const source = send(Object, workspace, "iconForFile:", .{name}) orelse return null;
 
         const size: Size = .{ .width = size_px, .height = size_px };
-        const image = send(Object, send(Object, objc_getClass("NSImage"), "alloc", .{}), "initWithSize:", .{size}) orelse return null;
-        defer objc_release(image);
+        const image = send(Object, send(Object, apple.objc_getClass("NSImage"), "alloc", .{}), "initWithSize:", .{size}) orelse return null;
+        defer apple.objc_release(image);
         send(void, image, "lockFocus", .{});
         send(void, source, "drawInRect:", .{@as(Rect, .{ .origin = .{ .x = 0, .y = 0 }, .size = size })});
         send(void, image, "unlockFocus", .{});
 
         const tiff = send(Object, image, "TIFFRepresentation", .{}) orelse return null;
-        const rep = send(Object, objc_getClass("NSBitmapImageRep"), "imageRepWithData:", .{tiff}) orelse return null;
+        const rep = send(Object, apple.objc_getClass("NSBitmapImageRep"), "imageRepWithData:", .{tiff}) orelse return null;
         const png = send(Object, rep, "representationUsingType:properties:", .{
             @as(c_ulong, 4), @as(Object, null), // PNG
         }) orelse return null;

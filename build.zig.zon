@@ -1,6 +1,6 @@
 .{
     .name = .slatejump,
-    .version = "0.2.4",
+    .version = "0.2.5",
     .fingerprint = 0xc23477fbf7128eac,
     .minimum_zig_version = "0.16.0",
     .dependencies = .{
@@ -19,5 +19,5 @@
             .lazy = true,
         },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "main.zig", "calculator.zig", "providers.zig", "updates.zig", "icons.zig", "views", "assets", "scripts", "README.md" },
+    .paths = .{ "build.zig", "build.zig.zon", "main.zig", "calculator.zig", "providers.zig", "updates.zig", "icons.zig", "window_source.zig", "apple.zig", "native", "gnome", "views", "assets", "scripts", "README.md" },
 }

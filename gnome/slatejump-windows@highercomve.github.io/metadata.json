@@ -1,0 +1,7 @@
+{
+  "uuid": "slatejump-windows@highercomve.github.io",
+  "name": "Slatejump Window Access",
+  "description": "Allow Slatejump to list and focus windows in your GNOME session.",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
+  "url": "https://github.com/highercomve/Slatejump"
+}
