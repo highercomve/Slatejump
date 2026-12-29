@@ -2,7 +2,7 @@
 
 <img src="assets/icon.png" width="112" height="112" alt="Slatejump logo">
 
-A keyboard-driven launcher for Linux and macOS. It uses Zig and compiled `.oriel` views and exits when dismissed or when an action succeeds. The window adjusts to the result count and widens for clipboard previews.
+A keyboard-driven launcher for Linux and macOS. It uses Zig and compiled `.oriel` views and exits when dismissed or when an action succeeds. The window adjusts to the result count and widens for clipboard previews. It resizes instantly when GTK animations are disabled or macOS Reduce Motion is enabled.
 
 On Linux, Slatejump runs with Cairo. Its startup script drops the session's GLX vendor override to avoid loading unused graphics libraries, and apps it opens receive the original graphics settings.
 
@@ -51,6 +51,37 @@ After saving the binding, run `hyprctl reload`.
 ### Launch on macOS
 
 Open `~/Applications/Slatejump.app` in Finder. To enable window switching, grant Slatejump access in **System Settings → Privacy & Security → Accessibility**, then reopen it.
+
+### Configure a global shortcut
+
+Run `slatejump-shortcut init` to create `~/.config/slatejump/config.conf`, then edit the shortcut. The Mac executable path is shown below. Slatejump uses `$XDG_CONFIG_HOME/slatejump/config.conf` when that variable is set to an absolute path. Running `init` again preserves your existing file.
+
+```ini
+# Global shortcut for opening Slatejump
+open = Ctrl+Alt+Space
+```
+
+The default is **Ctrl+Alt+Space**. Use one or more of `Ctrl`, `Alt`, `Shift` and `Super`, plus a letter, number, `Space`, `Return`, `Escape`, `Tab` or `F1`–`F12`. On Mac, `Alt` means Option and `Super` means Command. Letter and number shortcuts use the corresponding US ANSI physical key positions on Mac.
+
+**macOS.** Install the per-user login helper from the app bundle. Run `install` again after changing the config. This starts a small shortcut listener in your graphical login session. It opens the app when you release the shortcut, and Slatejump exits as usual when dismissed.
+
+```sh
+shortcut="$HOME/Applications/Slatejump.app/Contents/MacOS/slatejump-shortcut"
+"$shortcut" init
+# Edit the config before installing if you want a different shortcut.
+"$shortcut" install
+"$shortcut" status
+```
+
+Use `"$shortcut" remove` to turn it off. If registration fails, check `~/Library/Logs/Slatejump/shortcut.log` and choose a combination that is free in System Settings. Adjust the path if you installed the app elsewhere.
+
+**GNOME.** Run `~/.local/bin/slatejump-shortcut apply-gnome` from your desktop session after saving the config. This installs or updates Slatejump’s custom shortcut. Use `remove-gnome` to remove it.
+
+**Hyprland and Sway.** Run `~/.local/bin/slatejump-shortcut show` for the matching binding. Put it in your compositor config and reload it. Replace the previous Slatejump binding when changing keys.
+
+**Other Linux desktops.** Use the combination printed by `show` and set `~/.local/bin/slatejump` as the command in your desktop’s custom shortcut settings. Linux desktop bindings launch Slatejump on demand.
+
+If you upgraded from an older Linux version with the in-app updater, run the release installer once to install the separate `slatejump-shortcut` tool.
 
 ### Manual installation
 
@@ -102,7 +133,7 @@ gnome-extensions enable slatejump-windows@highercomve.github.io
 
 Press F4 or select **Check for updates** to check the latest GitHub release. Slatejump uses Oriel's updater to verify the signed manifest and package before replacing the installed executable on Linux or the app bundle on macOS. Select **Restart** to open the new version. Install Slatejump in a location your user can write to.
 
-GitHub Actions builds and tests Linux x86_64 and macOS Apple Silicon on every pull request and push to `main`. A tag that matches the version in `build.zig.zon`, such as `v0.2.10`, publishes both installers and a shared `latest.json` for Oriel. The release job signs the manifest using the `SLATEJUMP_UPDATE_KEY` repository secret. The matching public key is embedded in the launcher.
+GitHub Actions builds and tests Linux x86_64 and macOS Apple Silicon on every pull request and push to `main`. A tag that matches the version in `build.zig.zon`, such as `v0.2.11`, publishes both installers and a shared `latest.json` for Oriel. The release job signs the manifest using the `SLATEJUMP_UPDATE_KEY` repository secret. The matching public key is embedded in the launcher.
 
 ## Validation
 
@@ -114,6 +145,6 @@ zig build -Dheap_leak_check=true -Doptimize=ReleaseSafe -p zig-out/heap-check
 GSK_RENDERER=cairo zig-out/heap-check/bin/slatejump
 ```
 
-ZigAtlas and Zigward write reports under `zig-out/atlas` and `zig-out/ward-check`. The provider tests use Zigward to fail each allocation in turn. The diagnostic launcher checks its own Zig allocations after the window closes.
+ZigAtlas writes the project dependency and diagnostics report under `zig-out/atlas`. Zigward's `ward-check` step runs the ZigAtlas static analyzer on the same source files and writes its report under `zig-out/ward-check`. Zigward also runs the provider allocation-failure test as part of `zig build test`. The diagnostic launcher checks its own Zig allocations after the window closes.
 
 Add `-Dframework_heap_leak_check=true` to check Oriel's heap separately. For a development build of Oriel, point the `.oriel` entry in `build.zig.zon` at that checkout.

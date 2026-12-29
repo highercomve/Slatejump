@@ -128,6 +128,7 @@ fn run(init: std.process.Init) !u8 {
 
 fn focus_layer_window(window: oriel.hooks.Window) void {
     if (window.native != .gtk or !std.mem.eql(u8, window.label, "main")) return;
+    resize.watch_x11_layout(window.native.gtk);
     const is_layer: *const fn (*anyopaque) callconv(.c) c_int =
         @ptrCast(@alignCast(std.c.dlsym(null, "gtk_layer_is_layer_window") orelse return));
     if (is_layer(window.native.gtk) == 0) return;

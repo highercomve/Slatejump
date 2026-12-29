@@ -10,6 +10,10 @@ desktop_dir="$data_dir/applications"
 
 install -Dm755 "$binary" "$HOME/.local/libexec/slatejump"
 install -Dm755 "$repo_dir/scripts/slatejump" "$HOME/.local/bin/slatejump"
+shortcut="$(dirname -- "$binary")/slatejump-shortcut"
+if [ -x "$shortcut" ]; then
+    install -Dm755 "$shortcut" "$HOME/.local/bin/slatejump-shortcut"
+fi
 install -Dm644 "$repo_dir/assets/icon.png" "$icon"
 mkdir -p "$desktop_dir"
 cat > "$desktop_dir/$desktop_id.desktop" <<EOF

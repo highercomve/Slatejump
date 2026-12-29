@@ -1,6 +1,6 @@
 const std = @import("std");
 const oriel = @import("oriel");
-const roots: []const []const u8 = &.{ "build.zig", "main.zig", "providers.zig", "calculator.zig", "updates.zig", "icons.zig", "window_source.zig", "apple.zig", "clipboard_preview.zig", "resize.zig" };
+const roots: []const []const u8 = &.{ "build.zig", "main.zig", "providers.zig", "calculator.zig", "updates.zig", "icons.zig", "window_source.zig", "apple.zig", "clipboard_preview.zig", "resize.zig", "shortcuts" };
 const generated: []const []const u8 = &.{ "zig-pkg", ".zig-cache", "zig-out" };
 
 pub fn build(b: *std.Build) void {
@@ -41,6 +41,7 @@ pub fn build(b: *std.Build) void {
     if (heap_leak_check) {
         if (ward) |ward_dep| imports.append(b.allocator, .{ .name = "zigward", .module = ward_dep.module("zigward") }) catch @panic("out of memory");
     }
+    const shortcut = add_shortcut(b, target, optimize);
     const launcher = oriel.addApp(b, dep, .{
         .name = "slatejump",
         .root_source_file = b.path("main.zig"),
@@ -53,6 +54,7 @@ pub fn build(b: *std.Build) void {
             .summary = "Keyboard launcher for Linux and macOS",
             .categories = "Utility;",
             .version = package.version,
+            .contents = .{ .executables = b.allocator.dupe(*std.Build.Step.Compile, &.{shortcut}) catch @panic("out of memory") },
         },
         .update_public_key = std.mem.trim(u8, @embedFile("assets/update-public-key.txt"), " \t\r\n"),
     });
@@ -63,13 +65,15 @@ pub fn build(b: *std.Build) void {
         add_linux_windows(b, launcher.exe.root_module);
     }
 
-    const tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("calculator.zig"),
-        .target = target,
-        .optimize = optimize,
-    }) });
-    const test_step = b.step("test", "Test expressions and provider ownership");
-    test_step.dependOn(&b.addRunArtifact(tests).step);
+    const test_step = b.step("test", "Test expressions, resize behavior, and provider ownership");
+    for ([_][]const u8{ "calculator.zig", "resize.zig", "shortcuts/config.zig", "shortcuts/macos.zig" }) |source| {
+        const tests = b.addTest(.{ .root_module = b.createModule(.{
+            .root_source_file = b.path(source),
+            .target = target,
+            .optimize = optimize,
+        }) });
+        test_step.dependOn(&b.addRunArtifact(tests).step);
+    }
 
     if (ward) |ward_dep| {
         const provider_tests = b.addTest(.{ .root_module = b.createModule(.{
@@ -92,6 +96,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "build", .paths = &.{"build.zig"} },
             .{ .name = "ui", .paths = &.{"main.zig"}, .thin = true },
             .{ .name = "resize", .paths = &.{"resize.zig"} },
+            .{ .name = "shortcuts", .paths = &.{"shortcuts/"} },
             .{ .name = "clipboard-preview", .paths = &.{"clipboard_preview.zig"} },
             .{ .name = "providers", .paths = &.{"providers.zig"} },
             .{ .name = "icons", .paths = &.{"icons.zig"} },
@@ -101,6 +106,33 @@ pub fn build(b: *std.Build) void {
             .{ .name = "calculator", .paths = &.{"calculator.zig"} },
         },
     });
+}
+
+fn add_shortcut(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Compile {
+    const module = b.createModule(.{
+        .root_source_file = b.path("shortcuts/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    const exe = b.addExecutable(.{ .name = "slatejump-shortcut", .root_module = module });
+    switch (target.result.os.tag) {
+        .linux => link_gio(module),
+        .macos => module.linkFramework("Carbon", .{}),
+        else => {},
+    }
+    b.installArtifact(exe);
+    const check = b.step("check-shortcut", "Compile-check the global shortcut helper");
+    check.dependOn(&b.addObject(.{
+        .name = "shortcut-check",
+        .root_module = b.createModule(.{
+            .root_source_file = module.root_source_file,
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        }),
+    }).step);
+    return exe;
 }
 
 fn link_gio(module: *std.Build.Module) void {

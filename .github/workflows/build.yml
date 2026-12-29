@@ -36,7 +36,7 @@ jobs:
         run: |
           mkdir -p dist
           tar -czf dist/slatejump-x86_64-linux.tar.gz \
-            scripts/install.sh scripts/slatejump assets/icon.png gnome native/wlr-foreign-toplevel-management.xml zig-out/bin/slatejump
+            scripts/install.sh scripts/slatejump assets/icon.png gnome native/wlr-foreign-toplevel-management.xml +            zig-out/bin/slatejump zig-out/bin/slatejump-shortcut
           gzip -n -c zig-out/bin/slatejump > dist/slatejump-x86_64-linux.gz
       - uses: actions/upload-artifact@v4
         with:
@@ -46,7 +46,7 @@ jobs:
 
   macos:
     name: macOS Apple Silicon
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,6 +70,7 @@ jobs:
           mkdir "$mount_dir"
           tar -xzf dist/slatejump-aarch64-macos.app.tar.gz -C "$verify_dir"
           codesign --verify --deep --strict --verbose=2 "$verify_dir/Slatejump.app"
+          "$verify_dir/Slatejump.app/Contents/MacOS/slatejump-shortcut" show
           signature=$(codesign --display --verbose=2 "$verify_dir/Slatejump.app" 2>&1)
           grep -Fq 'Signature=adhoc' <<< "$signature"
           grep -Eq 'flags=.*runtime' <<< "$signature"
@@ -77,6 +78,8 @@ jobs:
           hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" dist/slatejump-*.dmg
           trap 'hdiutil detach "$mount_dir"' EXIT
           codesign --verify --deep --strict --verbose=2 "$mount_dir/Slatejump.app"
+      - name: Test macOS login shortcut
+        run: sh scripts/test-macos-shortcut.sh "$PWD/zig-out/package/Slatejump.app"
       - name: Test the release installer on macOS
         if: github.ref == 'refs/heads/main'
         run: |
