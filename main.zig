@@ -85,7 +85,7 @@ fn run(init: std.process.Init) !u8 {
         .app = app.build,
         .command_workers = 1,
         .window = .{
-            .title = "Oriel Launcher",
+            .title = "Slatejump",
             .width = 652,
             .height = 448,
             .decorations = false,

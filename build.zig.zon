@@ -1,7 +1,7 @@
 .{
-    .name = .oriel_launcher,
+    .name = .slatejump,
     .version = "0.1.0",
-    .fingerprint = 0x3dac67110bcc15b5,
+    .fingerprint = 0xc23477fbf7128eac,
     .minimum_zig_version = "0.16.0",
     .dependencies = .{
         .oriel = .{
@@ -19,5 +19,5 @@
             .lazy = true,
         },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "main.zig", "calculator.zig", "providers.zig", "views" },
+    .paths = .{ "build.zig", "build.zig.zon", "main.zig", "calculator.zig", "providers.zig", "views", "assets", "scripts", "README.md" },
 }

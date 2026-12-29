@@ -1,0 +1,14 @@
+#!/bin/sh
+
+# Keep the session's graphics settings available for apps Slatejump opens.
+unset SLATEJUMP_ORIGINAL_GLX SLATEJUMP_ORIGINAL_GSK
+if [ "${__GLX_VENDOR_LIBRARY_NAME+x}" ]; then
+    export SLATEJUMP_ORIGINAL_GLX="$__GLX_VENDOR_LIBRARY_NAME"
+fi
+if [ "${GSK_RENDERER+x}" ]; then
+    export SLATEJUMP_ORIGINAL_GSK="$GSK_RENDERER"
+fi
+
+unset __GLX_VENDOR_LIBRARY_NAME
+export SLATEJUMP_SOFTWARE=1 GSK_RENDERER=cairo
+exec "$HOME/.local/libexec/slatejump"

@@ -167,11 +167,11 @@ pub fn activate(allocator: Allocator, io: std.Io, mode: Mode, value: []const u8)
 }
 
 fn launch_context() ?*LaunchContext {
-    if (std.c.getenv("ORIEL_LAUNCHER_SOFTWARE") == null) return null;
+    if (std.c.getenv("SLATEJUMP_SOFTWARE") == null) return null;
     const context = g_app_launch_context_new();
-    restore_variable(context, "__GLX_VENDOR_LIBRARY_NAME", "ORIEL_LAUNCHER_ORIGINAL_GLX");
-    restore_variable(context, "GSK_RENDERER", "ORIEL_LAUNCHER_ORIGINAL_GSK");
-    g_app_launch_context_unsetenv(context, "ORIEL_LAUNCHER_SOFTWARE");
+    restore_variable(context, "__GLX_VENDOR_LIBRARY_NAME", "SLATEJUMP_ORIGINAL_GLX");
+    restore_variable(context, "GSK_RENDERER", "SLATEJUMP_ORIGINAL_GSK");
+    g_app_launch_context_unsetenv(context, "SLATEJUMP_SOFTWARE");
     return context;
 }
 

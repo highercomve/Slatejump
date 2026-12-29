@@ -30,10 +30,17 @@ pub fn build(b: *std.Build) void {
         .clipboard = false,
     });
     const launcher = oriel.addApp(b, dep, .{
-        .name = "oriel-launcher",
+        .name = "slatejump",
         .root_source_file = b.path("main.zig"),
+        .icon = b.path("assets/icon.png"),
         .frontend = .{ .dir = "views", .dist = ".", .dev = null, .types_path = null, .build_command = null, .install_command = null },
-        .package = .{ .id = "dev.oriel.Launcher", .name = "Oriel Launcher", .version = "0.1.0" },
+        .package = .{
+            .id = "io.github.highercomve.Slatejump",
+            .name = "Slatejump",
+            .summary = "Keyboard launcher for Hyprland",
+            .categories = "Utility;",
+            .version = "0.1.0",
+        },
     });
     link_gio(launcher.exe.root_module);
     const options = b.addOptions();
