@@ -55,13 +55,28 @@ jobs:
         with:
           version: ${{ env.ZIG_VERSION }}
       - run: zig build test -Doptimize=ReleaseSafe
-      - run: zig build package-app package-dmg -Doptimize=ReleaseSafe
+      - name: Build and ad-hoc sign macOS packages
+        run: zig build package-app package-dmg -Doptimize=ReleaseSafe -Dmacos-sign-identity=-
       - name: Package macOS installer and update
         run: |
           mkdir -p dist
           cp zig-out/package/slatejump-*.dmg dist/
           COPYFILE_DISABLE=1 tar -czf dist/slatejump-aarch64-macos.app.tar.gz \
             -C zig-out/package Slatejump.app
+      - name: Verify macOS app signatures
+        run: |
+          verify_dir=$(mktemp -d)
+          mount_dir="$verify_dir/dmg"
+          mkdir "$mount_dir"
+          tar -xzf dist/slatejump-aarch64-macos.app.tar.gz -C "$verify_dir"
+          codesign --verify --deep --strict --verbose=2 "$verify_dir/Slatejump.app"
+          signature=$(codesign --display --verbose=2 "$verify_dir/Slatejump.app" 2>&1)
+          grep -Fq 'Signature=adhoc' <<< "$signature"
+          grep -Eq 'flags=.*runtime' <<< "$signature"
+
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" dist/slatejump-*.dmg
+          trap 'hdiutil detach "$mount_dir"' EXIT
+          codesign --verify --deep --strict --verbose=2 "$mount_dir/Slatejump.app"
       - uses: actions/upload-artifact@v4
         with:
           name: slatejump-macos
