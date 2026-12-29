@@ -1,0 +1,25 @@
+name: macOS shortcut smoke test
+
+on:
+  push:
+    branches: [ci/slatejump-macos-intel]
+
+permissions:
+  contents: read
+
+jobs:
+  native-shortcut:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: '0.16.0'
+      - run: zig build test -Doptimize=ReleaseSafe
+      - run: zig build package-app -Doptimize=ReleaseSafe -Dmacos-sign-identity=-
+      - name: Verify the signed app and test the shortcut
+        run: |
+          codesign --verify --deep --strict --verbose=2 zig-out/package/Slatejump.app
+          sh scripts/test-macos-shortcut.sh "$PWD/zig-out/package/Slatejump.app"
