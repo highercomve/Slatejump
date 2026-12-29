@@ -2,6 +2,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 const AppInfo = opaque {};
+const LaunchContext = opaque {};
 const List = extern struct { data: ?*anyopaque, next: ?*List, prev: ?*List };
 
 extern "gio-2.0" fn g_app_info_get_all() ?*List;
@@ -10,7 +11,10 @@ extern "gio-2.0" fn g_app_info_get_id(*AppInfo) ?[*:0]const u8;
 extern "gio-2.0" fn g_app_info_get_display_name(*AppInfo) [*:0]const u8;
 extern "gio-2.0" fn g_app_info_get_description(*AppInfo) ?[*:0]const u8;
 extern "gio-2.0" fn g_desktop_app_info_new([*:0]const u8) ?*AppInfo;
-extern "gio-2.0" fn g_app_info_launch(*AppInfo, ?*List, ?*anyopaque, ?*?*anyopaque) c_int;
+extern "gio-2.0" fn g_app_info_launch(*AppInfo, ?*List, ?*LaunchContext, ?*?*anyopaque) c_int;
+extern "gio-2.0" fn g_app_launch_context_new() *LaunchContext;
+extern "gio-2.0" fn g_app_launch_context_setenv(*LaunchContext, [*:0]const u8, [*:0]const u8) void;
+extern "gio-2.0" fn g_app_launch_context_unsetenv(*LaunchContext, [*:0]const u8) void;
 extern "gio-2.0" fn g_content_type_guess(?[*:0]const u8, [*]const u8, usize, ?*c_int) [*:0]u8;
 extern "gio-2.0" fn g_content_type_get_mime_type([*:0]const u8) ?[*:0]u8;
 extern "glib-2.0" fn g_list_free_full(?*List, *const fn (?*anyopaque) callconv(.c) void) void;
@@ -123,7 +127,9 @@ pub fn activate(allocator: Allocator, io: std.Io, mode: Mode, value: []const u8)
             defer allocator.free(id);
             const app = g_desktop_app_info_new(id) orelse return error.AppUnavailable;
             defer g_object_unref(app);
-            if (g_app_info_launch(app, null, null, null) == 0) return error.LaunchFailed;
+            const context = launch_context();
+            defer if (context) |launch| g_object_unref(launch);
+            if (g_app_info_launch(app, null, context, null) == 0) return error.LaunchFailed;
         },
         .clipboard => {
             const data = try capture(allocator, io, &.{ "cliphist", "decode", value }, 32 * 1024 * 1024);
@@ -136,6 +142,24 @@ pub fn activate(allocator: Allocator, io: std.Io, mode: Mode, value: []const u8)
         },
         .windows => try focus_window(allocator, io, value),
     }
+}
+
+fn launch_context() ?*LaunchContext {
+    if (std.c.getenv("ORIEL_LAUNCHER_SOFTWARE") == null) return null;
+    const context = g_app_launch_context_new();
+    restore_variable(context, "__GLX_VENDOR_LIBRARY_NAME", "ORIEL_LAUNCHER_ORIGINAL_GLX");
+    restore_variable(context, "GSK_RENDERER", "ORIEL_LAUNCHER_ORIGINAL_GSK");
+    g_app_launch_context_unsetenv(context, "ORIEL_LAUNCHER_SOFTWARE");
+    return context;
+}
+
+fn restore_variable(context: *LaunchContext, name: [*:0]const u8, saved: [*:0]const u8) void {
+    if (std.c.getenv(saved)) |value| {
+        g_app_launch_context_setenv(context, name, value);
+    } else {
+        g_app_launch_context_unsetenv(context, name);
+    }
+    g_app_launch_context_unsetenv(context, saved);
 }
 
 fn focus_window(allocator: Allocator, io: std.Io, address: []const u8) !void {

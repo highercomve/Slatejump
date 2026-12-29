@@ -2,6 +2,8 @@
 
 A keyboard-driven launcher for Hyprland. It uses Zig and compiled `.oriel` views and exits when dismissed or when an action succeeds.
 
+The Hyprland shortcut starts it with Cairo and drops the session's GLX vendor override to avoid loading unused graphics libraries. Applications opened from the launcher receive the original graphics settings.
+
 | Key | Action |
 | --- | --- |
 | Super+Shift+Space | Open the launcher |
