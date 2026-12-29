@@ -90,11 +90,6 @@ const Mac = struct {
     extern fn CFArrayGetValueAtIndex(Object, CFIndex) Object;
     extern fn CFRetain(Object) Object;
     extern fn CFRelease(Object) void;
-    extern const kAXWindowsAttribute: Object;
-    extern const kAXTitleAttribute: Object;
-    extern const kAXMinimizedAttribute: Object;
-    extern const kAXMainAttribute: Object;
-    extern const kAXRaiseAction: Object;
     extern const kCFBooleanTrue: Object;
     extern const kCFBooleanFalse: Object;
 
@@ -143,7 +138,7 @@ const Mac = struct {
         defer CFRelease(ax_app);
         _ = AXUIElementSetMessagingTimeout(ax_app, 0.15);
         var array: Object = null;
-        if (AXUIElementCopyAttributeValue(ax_app, kAXWindowsAttribute, &array) != 0 or array == null) return;
+        if (AXUIElementCopyAttributeValue(ax_app, ax_name("AXWindows"), &array) != 0 or array == null) return;
         defer CFRelease(array);
         const name = try arena.dupe(u8, string(send(Object, app, "localizedName", .{})));
         const url = send(Object, app, "bundleURL", .{});
@@ -154,7 +149,7 @@ const Mac = struct {
             const element = CFArrayGetValueAtIndex(array, @intCast(index)) orelse continue;
             var value: Object = null;
             const title = blk: {
-                if (AXUIElementCopyAttributeValue(element, kAXTitleAttribute, &value) != 0 or value == null) break :blk name;
+                if (AXUIElementCopyAttributeValue(element, ax_name("AXTitle"), &value) != 0 or value == null) break :blk name;
                 defer CFRelease(value);
                 const raw = string(value);
                 break :blk if (raw.len != 0) try arena.dupe(u8, raw) else name;
@@ -164,6 +159,12 @@ const Mac = struct {
             try windows.append(arena, .{ .id = id, .title = title, .app = name, .icon = icon });
             self.handles.appendAssumeCapacity(.{ .element = CFRetain(element), .app = CFRetain(app) });
         }
+    }
+
+    // AX attribute and action names are CFSTR macros in the SDK. An
+    // autoreleased NSString bridges to the CFStringRef those APIs take.
+    fn ax_name(name: [*:0]const u8) Object {
+        return send(Object, apple.objc_getClass("NSString"), "stringWithUTF8String:", .{name});
     }
 
     fn string(value: Object) []const u8 {
@@ -176,10 +177,10 @@ const Mac = struct {
         const pool = apple.objc_autoreleasePoolPush();
         defer apple.objc_autoreleasePoolPop(pool);
         const handle = self.handles.items[id];
-        _ = AXUIElementSetAttributeValue(handle.element, kAXMinimizedAttribute, kCFBooleanFalse);
+        _ = AXUIElementSetAttributeValue(handle.element, ax_name("AXMinimized"), kCFBooleanFalse);
         const Bool = if (builtin.cpu.arch == .aarch64) bool else i8;
         _ = send(Bool, handle.app, "activateWithOptions:", .{@as(usize, 2)});
-        _ = AXUIElementSetAttributeValue(handle.element, kAXMainAttribute, kCFBooleanTrue);
-        if (AXUIElementPerformAction(handle.element, kAXRaiseAction) != 0) return error.WindowUnavailable;
+        _ = AXUIElementSetAttributeValue(handle.element, ax_name("AXMain"), kCFBooleanTrue);
+        if (AXUIElementPerformAction(handle.element, ax_name("AXRaise")) != 0) return error.WindowUnavailable;
     }
 };
