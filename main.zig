@@ -18,7 +18,7 @@ const visible_rows = 7;
 const active_color: ui.Color = .{ 40, 62, 57, 1 };
 const row_color: ui.Color = .{ 37, 53, 58, 1 };
 const spacing = " \t\r\n";
-const UpdatePhase = enum { idle, checking, ready, installing, installed, restarting, current, failed };
+const UpdatePhase = enum { idle, checking, ready, installing, installed, restarting, restart_failed, current, failed };
 const UpdateRequest = enum(u32) { check = 10, install, restart };
 
 const State = struct {
@@ -349,6 +349,7 @@ fn update_label() []const u8 {
         .installing => "Installing…",
         .installed => "Restart to update",
         .restarting => "Restarting…",
+        .restart_failed => "Restart failed · Retry",
         .current => "Up to date",
         .failed => "Update failed · Retry",
     };
@@ -361,7 +362,7 @@ fn request_update(engine: *ui.Engine) !void {
             try ui.invoke(engine, @intFromEnum(UpdateRequest.install), "update_install", .{});
             state.update_phase = .installing;
         },
-        .installed => {
+        .installed, .restart_failed => {
             try ui.invoke(engine, @intFromEnum(UpdateRequest.restart), "update_restart", .{});
             state.update_phase = .restarting;
         },
@@ -376,7 +377,7 @@ fn request_update(engine: *ui.Engine) !void {
 fn update_resolved(engine: *ui.Engine, request: u32, ok: bool, payload: []const u8) !void {
     if (!ok) {
         std.log.warn("launcher update: {s}", .{payload});
-        state.update_phase = .failed;
+        state.update_phase = if (request == @intFromEnum(UpdateRequest.restart)) .restart_failed else .failed;
     } else switch (request) {
         @intFromEnum(UpdateRequest.check) => {
             const parsed = try std.json.parseFromSlice(?[]const u8, state.allocator, payload, .{});
