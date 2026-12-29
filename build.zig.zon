@@ -1,0 +1,13 @@
+.{
+    .name = .oriel_launcher,
+    .version = "0.1.0",
+    .fingerprint = 0x3dac67110bcc15b5,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        .oriel = .{
+            .url = "git+https://github.com/highercomve/Oriel?ref=v0.23.4#488b0252456b67b83d54254a6c8531d750f85fcf",
+            .hash = "oriel-0.23.4-K1NO5VDtCQHiqjJ4IAnkLcWZQEVYa1NAjCoKovC46byb",
+        },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "main.zig", "calculator.zig", "providers.zig", "views" },
+}

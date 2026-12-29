@@ -1,0 +1,188 @@
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+
+const AppInfo = opaque {};
+const List = extern struct { data: ?*anyopaque, next: ?*List, prev: ?*List };
+
+extern "gio-2.0" fn g_app_info_get_all() ?*List;
+extern "gio-2.0" fn g_app_info_should_show(*AppInfo) c_int;
+extern "gio-2.0" fn g_app_info_get_id(*AppInfo) ?[*:0]const u8;
+extern "gio-2.0" fn g_app_info_get_display_name(*AppInfo) [*:0]const u8;
+extern "gio-2.0" fn g_app_info_get_description(*AppInfo) ?[*:0]const u8;
+extern "gio-2.0" fn g_desktop_app_info_new([*:0]const u8) ?*AppInfo;
+extern "gio-2.0" fn g_app_info_launch(*AppInfo, ?*List, ?*anyopaque, ?*?*anyopaque) c_int;
+extern "gio-2.0" fn g_content_type_guess(?[*:0]const u8, [*]const u8, usize, ?*c_int) [*:0]u8;
+extern "gio-2.0" fn g_content_type_get_mime_type([*:0]const u8) ?[*:0]u8;
+extern "glib-2.0" fn g_list_free_full(?*List, *const fn (?*anyopaque) callconv(.c) void) void;
+extern "glib-2.0" fn g_free(?*anyopaque) void;
+extern "gobject-2.0" fn g_object_unref(?*anyopaque) void;
+
+pub const Mode = enum { apps, clipboard, windows };
+pub const Entry = struct {
+    title: []const u8,
+    detail: []const u8 = "",
+    value: []const u8,
+};
+
+const max_entries = 4096;
+const max_preview = 280;
+const command_timeout: std.Io.Timeout = .{
+    .duration = .{ .raw = .fromMilliseconds(1200), .clock = .awake },
+};
+
+pub fn load(allocator: Allocator, io: std.Io, mode: Mode) ![]Entry {
+    return switch (mode) {
+        .apps => apps(allocator),
+        .clipboard => clipboard(allocator, io),
+        .windows => windows(allocator, io),
+    };
+}
+
+fn text(source: []const u8, fallback: []const u8) []const u8 {
+    var end = @min(source.len, max_preview);
+    while (end < source.len and end > 0 and source[end] & 0xc0 == 0x80) end -= 1;
+    const preview = std.mem.trim(u8, source[0..end], " \t\n\r");
+    return if (preview.len != 0 and std.unicode.utf8ValidateSlice(preview) and
+        std.mem.indexOfScalar(u8, preview, 0) == null) preview else fallback;
+}
+
+fn apps(allocator: Allocator) ![]Entry {
+    const list = g_app_info_get_all();
+    defer g_list_free_full(list, g_object_unref);
+    var entries: std.ArrayList(Entry) = .empty;
+    var next = list;
+    for (0..max_entries) |_| {
+        const node = next orelse break;
+        next = node.next;
+        const app: *AppInfo = @ptrCast(node.data orelse continue);
+        if (g_app_info_should_show(app) == 0) continue;
+        const desktop_id = std.mem.span(g_app_info_get_id(app) orelse continue);
+        const title = text(std.mem.span(g_app_info_get_display_name(app)), desktop_id);
+        const description = if (g_app_info_get_description(app)) |value| text(std.mem.span(value), "") else "";
+        try entries.append(allocator, .{
+            .title = try allocator.dupe(u8, title),
+            .detail = try allocator.dupe(u8, description),
+            .value = try allocator.dupe(u8, desktop_id),
+        });
+    }
+    std.mem.sort(Entry, entries.items, {}, struct {
+        fn less_than(_: void, a: Entry, b: Entry) bool {
+            return std.ascii.lessThanIgnoreCase(a.title, b.title);
+        }
+    }.less_than);
+    return entries.toOwnedSlice(allocator);
+}
+
+fn clipboard(allocator: Allocator, io: std.Io) ![]Entry {
+    const output = try capture(allocator, io, &.{ "cliphist", "list" }, 2 * 1024 * 1024);
+    defer allocator.free(output);
+    var entries: std.ArrayList(Entry) = .empty;
+    var lines = std.mem.tokenizeScalar(u8, output, '\n');
+    for (0..max_entries) |_| {
+        const line = lines.next() orelse break;
+        const separator = std.mem.indexOfScalar(u8, line, '\t') orelse continue;
+        _ = std.fmt.parseUnsigned(u64, line[0..separator], 10) catch continue;
+        try entries.append(allocator, .{
+            .title = try allocator.dupe(u8, text(line[separator + 1 ..], "Clipboard item")),
+            .value = try allocator.dupe(u8, line[0..separator]),
+        });
+    }
+    return entries.toOwnedSlice(allocator);
+}
+
+const Window = struct {
+    address: []const u8,
+    title: []const u8,
+    class: []const u8,
+    mapped: bool,
+    hidden: bool,
+};
+
+fn windows(allocator: Allocator, io: std.Io) ![]Entry {
+    const output = try capture(allocator, io, &.{ "hyprctl", "-j", "clients" }, 4 * 1024 * 1024);
+    defer allocator.free(output);
+    const parsed = try std.json.parseFromSlice([]Window, allocator, output, .{ .ignore_unknown_fields = true });
+    defer parsed.deinit();
+    var entries: std.ArrayList(Entry) = .empty;
+    for (parsed.value[0..@min(parsed.value.len, max_entries)]) |window| {
+        if (!window.mapped or window.hidden or !std.mem.startsWith(u8, window.address, "0x")) continue;
+        _ = std.fmt.parseUnsigned(u64, window.address[2..], 16) catch continue;
+        try entries.append(allocator, .{
+            .title = try allocator.dupe(u8, text(window.title, text(window.class, "Window"))),
+            .detail = try allocator.dupe(u8, text(window.class, "")),
+            .value = try allocator.dupe(u8, window.address),
+        });
+    }
+    return entries.toOwnedSlice(allocator);
+}
+
+pub fn activate(allocator: Allocator, io: std.Io, mode: Mode, value: []const u8) !void {
+    switch (mode) {
+        .apps => {
+            const id = try allocator.dupeZ(u8, value);
+            defer allocator.free(id);
+            const app = g_desktop_app_info_new(id) orelse return error.AppUnavailable;
+            defer g_object_unref(app);
+            if (g_app_info_launch(app, null, null, null) == 0) return error.LaunchFailed;
+        },
+        .clipboard => {
+            const data = try capture(allocator, io, &.{ "cliphist", "decode", value }, 32 * 1024 * 1024);
+            defer allocator.free(data);
+            const content_type = g_content_type_guess(null, data.ptr, data.len, null);
+            defer g_free(content_type);
+            const mime = g_content_type_get_mime_type(content_type);
+            defer if (mime) |ptr| g_free(ptr);
+            try copy(io, data, if (mime) |ptr| std.mem.span(ptr) else "application/octet-stream");
+        },
+        .windows => try focus_window(allocator, io, value),
+    }
+}
+
+fn focus_window(allocator: Allocator, io: std.Io, address: []const u8) !void {
+    // Only encode a validated numeric address in the Lua dispatcher.
+    if (!std.mem.startsWith(u8, address, "0x")) return error.InvalidWindow;
+    const numeric = try std.fmt.parseUnsigned(u64, address[2..], 16);
+    var buffer: [96]u8 = undefined;
+    const lua = try std.fmt.bufPrint(&buffer, "hl.dsp.focus({{window = \"address:0x{x}\"}})", .{numeric});
+    const modern = capture(allocator, io, &.{ "hyprctl", "dispatch", lua }, 8192) catch |err| if (err == error.CommandFailed) null else return err;
+    if (modern) |response| {
+        defer allocator.free(response);
+        if (std.mem.eql(u8, std.mem.trim(u8, response, " \r\n"), "ok")) return;
+    }
+    const legacy = try std.fmt.bufPrint(&buffer, "address:0x{x}", .{numeric});
+    const response = try capture(allocator, io, &.{ "hyprctl", "dispatch", "focuswindow", legacy }, 8192);
+    defer allocator.free(response);
+    if (!std.mem.eql(u8, std.mem.trim(u8, response, " \r\n"), "ok")) return error.FocusFailed;
+}
+
+fn capture(allocator: Allocator, io: std.Io, argv: []const []const u8, limit: usize) ![]u8 {
+    const result = try std.process.run(allocator, io, .{
+        .argv = argv,
+        .stdout_limit = .limited(limit),
+        .stderr_limit = .limited(8192),
+        .timeout = command_timeout,
+    });
+    defer allocator.free(result.stderr);
+    errdefer allocator.free(result.stdout);
+    if (result.term != .exited or result.term.exited != 0) return error.CommandFailed;
+    return result.stdout;
+}
+
+pub fn copy(io: std.Io, bytes: []const u8, mime: []const u8) !void {
+    var child = try std.process.spawn(io, .{
+        .argv = &.{ "wl-copy", "--type", mime },
+        .stdin = .pipe,
+        .stdout = .ignore,
+        .stderr = .ignore,
+    });
+    defer child.kill(io);
+    child.stdin.?.writeStreamingAll(io, bytes) catch |err| {
+        child.stdin.?.close(io);
+        child.stdin = null;
+        return err;
+    };
+    child.stdin.?.close(io);
+    child.stdin = null;
+    const term = try child.wait(io);
+    if (term != .exited or term.exited != 0) return error.ClipboardWriteFailed;
+}

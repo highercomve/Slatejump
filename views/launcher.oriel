@@ -1,0 +1,32 @@
+<style>
+  mode: height=32 padding=0,12,0,12 align=center justify=center radius=8
+  mode:hover: background=#282f37
+  label: color=#b5c1ca font-size=13 font-weight=600 nowrap=true
+  key: color=#8e9da9 font-size=12 nowrap=true
+</style>
+<column id="root" width="100%" height="100%" padding="15,16,13,16" gap="10" background="#14191f" border-width="1" border-color="#3a444d" radius="17" clip="true">
+  <row align="center" gap="8" height="44" padding="0,12,0,13" shrink="0" background="#1e262e" border-width="1" border-color="#44525d" radius="10">
+    <text color="#9de0c2" font-size="18" shrink="0">⌕</text>
+    <input id="search" height="34" grow="1" min-width="0" color="#f0f5f3" background="#1e262e" border-width="0" padding="0,2,0,2" font-size="18" placeholder="Search apps or enter a calculation" label="Search launcher" value="" />
+  </row>
+  <row gap="5" height="32" shrink="0" align="center">
+    <row id="apps" class="mode" clickable="true" role="button" label="Apps"><text class="label">Apps</text></row>
+    <row id="clipboard" class="mode" clickable="true" role="button" label="Clipboard"><text class="label">Clipboard</text></row>
+    <row id="windows" class="mode" clickable="true" role="button" label="Windows"><text class="label">Windows</text></row>
+    <view grow="1" />
+    <text class="key">F1 / F2 / F3</text>
+  </row>
+  <view grow="1" min-height="0" clip="true">
+    <column id="results" position="absolute" top="0" right="0" bottom="0" left="0" clip="true" gap="3" />
+    <row id="empty" position="absolute" top="0" right="0" bottom="0" left="0" align="center" justify="center">
+      <text color="#b5c1ca" font-size="15">{message}</text>
+    </row>
+  </view>
+  <row height="23" shrink="0" align="end" gap="14">
+    <text class="key">{count}</text>
+    <view grow="1" />
+    <text class="key">↑ ↓ Navigate</text>
+    <text class="key">↵ <span>{action}</span></text>
+    <text class="key">Esc Close</text>
+  </row>
+</column>
