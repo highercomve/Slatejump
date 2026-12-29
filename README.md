@@ -53,4 +53,4 @@ GSK_RENDERER=cairo zig-out/heap-check/bin/slatejump
 
 ZigAtlas and Zigward write reports under `zig-out/atlas` and `zig-out/ward-check`. The provider tests use Zigward to fail each allocation in turn. The diagnostic launcher checks its own Zig allocations after the window closes.
 
-Add `-Dframework_heap_leak_check=true` to check Oriel's heap separately. For a development build of Oriel, point the `.oriel` entry in `build.zig.zon` at that checkout. The pinned 0.23.4 release retains the Linux overlay list's backing allocation at shutdown.
+Add `-Dframework_heap_leak_check=true` to check Oriel's heap separately. For a development build of Oriel, point the `.oriel` entry in `build.zig.zon` at that checkout.
