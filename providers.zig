@@ -67,7 +67,7 @@ fn build_catalog(allocator: Allocator, source: Source) !Catalog {
     var arena: std.heap.ArenaAllocator = .init(allocator);
     errdefer arena.deinit();
     const entries = switch (source) {
-        .apps => try apps(arena.allocator()),
+        .apps => if (comptime has_hyprland_providers) try apps(arena.allocator()) else return error.ProviderUnavailable,
         .clipboard => |output| try clipboard(arena.allocator(), output),
         .windows => |output| try windows(allocator, arena.allocator(), output),
     };
