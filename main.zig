@@ -361,16 +361,17 @@ fn handle_event(engine: *ui.Engine, node: i64, kind: []const u8, payload: []cons
     }
     if (eq(u8, kind, "key")) return handle_key(engine, payload);
     if (!eq(u8, kind, "click")) return false;
-    if (node == id("updates")) {
+    const target = click_target(engine, node) orelse return false;
+    if (target == id("updates")) {
         try request_update(engine);
         return true;
     }
-    if (node == id("apps")) try select_mode(engine, .apps) else if (node == id("clipboard"))
+    if (target == id("apps")) try select_mode(engine, .apps) else if (target == id("clipboard"))
         try select_mode(engine, .clipboard)
-    else if (node == id("windows"))
+    else if (target == id("windows"))
         try select_mode(engine, .windows)
     else {
-        const start = node - row_base;
+        const start = target - row_base;
         if (start < 0 or @mod(start, Row.node_count) != 0) return false;
         const index = state.offset + @as(usize, @intCast(@divTrunc(start, Row.node_count)));
         if (index >= state.count() or index - state.offset >= visible_rows) return false;
@@ -381,6 +382,14 @@ fn handle_event(engine: *ui.Engine, node: i64, kind: []const u8, payload: []cons
         } else try activate();
     }
     return true;
+}
+
+fn click_target(engine: *ui.Engine, id_clicked: i64) ?i64 {
+    var cursor = engine.tree.get(id_clicked);
+    while (cursor) |node| : (cursor = node.parent) {
+        if (node.props.click) return node.id;
+    }
+    return null;
 }
 
 fn handle_key(engine: *ui.Engine, payload: []const u8) !bool {
