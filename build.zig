@@ -118,7 +118,13 @@ fn add_shortcut(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     const exe = b.addExecutable(.{ .name = "slatejump-shortcut", .root_module = module });
     switch (target.result.os.tag) {
         .linux => link_gio(module),
-        .macos => module.linkFramework("Carbon", .{}),
+        .macos => {
+            if (macos_sdk(b)) |sdk| {
+                module.addSystemFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "System/Library/Frameworks" }) });
+                module.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/lib" }) });
+            }
+            module.linkFramework("Carbon", .{});
+        },
         else => {},
     }
     b.installArtifact(exe);
@@ -133,6 +139,18 @@ fn add_shortcut(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         }),
     }).step);
     return exe;
+}
+
+fn macos_sdk(b: *std.Build) ?[]const u8 {
+    if (b.graph.environ_map.get("SDKROOT")) |root| {
+        const name = std.fs.path.basename(std.mem.trimEnd(u8, root, "/"));
+        if (std.mem.startsWith(u8, name, "MacOSX") and std.mem.endsWith(u8, name, ".sdk")) return root;
+    }
+    if (b.graph.host.result.os.tag != .macos) return null;
+    var code: u8 = 0;
+    const output = b.runAllowFail(&.{ "xcrun", "--sdk", "macosx", "--show-sdk-path" }, &code, .ignore) catch return null;
+    const path = std.mem.trim(u8, output, " \t\r\n");
+    return if (path.len != 0) path else null;
 }
 
 fn link_gio(module: *std.Build.Module) void {

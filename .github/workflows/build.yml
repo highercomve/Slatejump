@@ -36,7 +36,7 @@ jobs:
         run: |
           mkdir -p dist
           tar -czf dist/slatejump-x86_64-linux.tar.gz \
-            scripts/install.sh scripts/slatejump assets/icon.png gnome native/wlr-foreign-toplevel-management.xml +            zig-out/bin/slatejump zig-out/bin/slatejump-shortcut
+            scripts/install.sh scripts/slatejump assets/icon.png gnome native/wlr-foreign-toplevel-management.xml zig-out/bin/slatejump zig-out/bin/slatejump-shortcut
           gzip -n -c zig-out/bin/slatejump > dist/slatejump-x86_64-linux.gz
       - uses: actions/upload-artifact@v4
         with:
