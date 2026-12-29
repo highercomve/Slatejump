@@ -1,0 +1,12 @@
+<column width="286" height="100%" shrink="0" min-height="0" padding="10" gap="8" background="#1e262e" border-width="1" border-color="#36424c" radius="10" clip="true">
+  <row height="22" shrink="0" align="center" gap="8">
+    <text grow="1" min-width="0" nowrap="true" font-size="13" font-weight="600" color="#b1efd2">{kind}</text>
+    <text nowrap="true" font-size="12" color="#a3b2bd">{detail}</text>
+  </row>
+  <view grow="1" min-height="0" padding="9" background="#14191f" radius="6" clip="true">
+    <column id="preview-text" position="absolute" top="9" right="9" bottom="9" left="9" scroll="true" scrollbar-width="thin" clip="true">
+      <text width="100%" shrink="0" font-family="monospace" font-size="13" color="#eef3f2">{body}</text>
+    </column>
+    <image id="preview-image" src="" visible="false" position="absolute" top="0" right="0" bottom="0" left="0" width="100%" height="100%" fit="contain" />
+  </view>
+</column>

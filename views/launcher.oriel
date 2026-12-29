@@ -17,12 +17,14 @@
     <text id="provider-shortcuts" class="key">Tab · Switch mode</text>
     <row id="updates" class="mode" clickable="true" role="button" label="{update_label}"><text class="label">{update_label}</text></row>
   </row>
-  <view grow="1" min-height="0" clip="true">
-    <column id="results" position="absolute" top="0" right="0" bottom="0" left="0" clip="true" gap="3" />
-    <row id="empty" position="absolute" top="0" right="0" bottom="0" left="0" align="center" justify="center">
-      <text color="#b5c1ca" font-size="15">{message}</text>
-    </row>
-  </view>
+  <row id="results-body" grow="1" min-height="0" gap="10" clip="true">
+    <view id="result-list" grow="1" min-width="0" min-height="0" clip="true">
+      <column id="results" position="absolute" top="0" right="0" bottom="0" left="0" clip="true" gap="3" />
+      <row id="empty" position="absolute" top="0" right="0" bottom="0" left="0" align="center" justify="center">
+        <text color="#b5c1ca" font-size="15">{message}</text>
+      </row>
+    </view>
+  </row>
   <row height="23" shrink="0" align="end" gap="14">
     <text class="key">{count}</text>
     <view grow="1" />

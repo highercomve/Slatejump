@@ -5,6 +5,7 @@ const calculator = @import("calculator.zig");
 const providers = @import("providers.zig");
 const updates = @import("updates.zig");
 const icons = @import("icons.zig");
+const previews = @import("clipboard_preview.zig");
 const ui = oriel.ui;
 const heap_leak_check = @import("launcher_options").heap_leak_check;
 const LauncherHeap = if (heap_leak_check) @import("zigward").Ward(.{ .track_leaks = true }) else void;
@@ -21,6 +22,13 @@ const row_color: ui.Color = .{ 37, 53, 58, 1 };
 const spacing = " \t\r\n";
 const UpdatePhase = enum { idle, checking, ready, installing, installed, restarting, restart_failed, current, failed };
 const UpdateRequest = enum(u32) { check = 10, install, restart };
+const Commands = struct {
+    pub const async_commands = updates.Commands.async_commands ++ .{"clipboard_preview"};
+    pub const update_check = updates.Commands.update_check;
+    pub const update_install = updates.Commands.update_install;
+    pub const update_restart = updates.Commands.update_restart;
+    pub const clipboard_preview = previews.load;
+};
 
 const State = struct {
     io: std.Io,
@@ -38,6 +46,7 @@ const State = struct {
     result_len: usize = 0,
     row_icons: [visible_rows]?[]u8 = .{null} ** visible_rows,
     message: []const u8 = "",
+    preview: previews.Pane = .{},
     update_phase: UpdatePhase = .idle,
     update_text: [64]u8 = undefined,
     update_text_len: usize = 0,
@@ -92,8 +101,8 @@ fn run(init: std.process.Init) !u8 {
     defer for (state.row_icons) |key| {
         if (key) |owned| allocator.free(owned);
     };
-    ui.configure(.{ .boot = boot, .event = event, .timer = focus_search, .resolved = update_resolved });
-    return oriel.main(init, .{ .commands = updates.Commands }, .{
+    ui.configure(.{ .boot = boot, .event = event, .timer = timer_fired, .resolved = command_resolved });
+    return oriel.main(init, .{ .commands = Commands }, .{
         .app = app.build,
         .command_workers = 1,
         .window = .{
@@ -131,6 +140,13 @@ fn boot(engine: *ui.Engine) !void {
     try state.matches.ensureTotalCapacity(state.allocator, state.entries().len);
     try search(engine);
     engine.backend.add_timer(engine.backend.ctx, engine, 1, 10);
+}
+
+fn timer_fired(engine: *ui.Engine, timer: u32) !void {
+    if (comptime providers.has_clipboard_history) {
+        if (timer == previews.timer_id) return state.preview.timer(engine);
+    }
+    try focus_search(engine, timer);
 }
 
 fn focus_search(engine: *ui.Engine, _: u32) !void {
@@ -214,6 +230,16 @@ fn render(engine: *ui.Engine) !void {
     try color(engine, id("clipboard"), if (state.mode == .clipboard) active_color else null);
     try color(engine, id("windows"), if (state.mode == .windows) active_color else null);
     try render_rows(engine, total);
+    if (comptime providers.has_clipboard_history) try render_preview(engine);
+}
+
+fn render_preview(engine: *ui.Engine) !void {
+    const visible = state.mode == .clipboard;
+    const selection = if (visible and state.matches.items.len != 0)
+        try std.fmt.parseUnsigned(u64, state.entries()[state.matches.items[state.selected]].value, 10)
+    else
+        null;
+    try state.preview.sync(engine, id("results-body"), id("result-list"), visible, selection);
 }
 
 fn render_rows(engine: *ui.Engine, total: usize) !void {
@@ -229,7 +255,7 @@ fn render_rows(engine: *ui.Engine, total: usize) !void {
             state.entries()[state.matches.items[index - @intFromBool(state.result_len != 0)]];
         const tag = if (calc) "=" else switch (state.mode) {
             .apps => "APP",
-            .clipboard => "CLIP",
+            .clipboard => if (entry.clipboard_image) "IMG" else "CLIP",
             .windows => "WIN",
         };
         const bindings: []const ui.Binding = &.{
@@ -349,7 +375,10 @@ fn handle_event(engine: *ui.Engine, node: i64, kind: []const u8, payload: []cons
         const index = state.offset + @as(usize, @intCast(@divTrunc(start, Row.node_count)));
         if (index >= state.count() or index - state.offset >= visible_rows) return false;
         state.selected = index;
-        try activate();
+        if (state.mode == .clipboard) {
+            try render(engine);
+            try focus_search(engine, 0);
+        } else try activate();
     }
     return true;
 }
@@ -420,6 +449,14 @@ fn request_update(engine: *ui.Engine) !void {
         },
     }
     try render(engine);
+}
+
+fn command_resolved(engine: *ui.Engine, request: u32, ok: bool, payload: []const u8) !void {
+    if (comptime providers.has_clipboard_history) {
+        if (request == previews.request_id)
+            return state.preview.resolved(engine, state.allocator, ok, payload);
+    }
+    try update_resolved(engine, request, ok, payload);
 }
 
 fn update_resolved(engine: *ui.Engine, request: u32, ok: bool, payload: []const u8) !void {

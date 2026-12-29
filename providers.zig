@@ -36,6 +36,7 @@ pub const Entry = struct {
     icon: []const u8 = "",
     desktop_class: []const u8 = "",
     window_id: u32 = 0,
+    clipboard_image: bool = false,
     value: []const u8,
 };
 
@@ -194,12 +195,39 @@ fn clipboard(arena: Allocator, output: []const u8) ![]Entry {
         const line = lines.next() orelse break;
         const separator = std.mem.indexOfScalar(u8, line, '\t') orelse continue;
         _ = std.fmt.parseUnsigned(u64, line[0..separator], 10) catch continue;
+        const summary = text(line[separator + 1 ..], "Clipboard item");
+        const image = clipboard_image_info(summary);
         try entries.append(arena, .{
-            .title = try arena.dupe(u8, text(line[separator + 1 ..], "Clipboard item")),
+            .title = if (image) |info|
+                try std.fmt.allocPrint(arena, "{s} image", .{try std.ascii.allocUpperString(arena, info.format)})
+            else
+                try arena.dupe(u8, summary),
+            .detail = if (image) |info| try arena.dupe(u8, info.dimensions) else "",
             .value = try arena.dupe(u8, line[0..separator]),
+            .clipboard_image = image != null,
         });
     }
     return entries.toOwnedSlice(arena);
+}
+
+const ClipboardImageInfo = struct { format: []const u8, dimensions: []const u8 };
+
+fn clipboard_image_info(summary: []const u8) ?ClipboardImageInfo {
+    const prefix = "[[ binary data ";
+    const suffix = " ]]";
+    if (summary.len < prefix.len + suffix.len or
+        !std.mem.startsWith(u8, summary, prefix) or !std.mem.endsWith(u8, summary, suffix)) return null;
+    const fields = summary[prefix.len .. summary.len - suffix.len];
+    const dimensions_at = std.mem.lastIndexOfScalar(u8, fields, ' ') orelse return null;
+    const dimensions = fields[dimensions_at + 1 ..];
+    const separator = std.mem.indexOfScalar(u8, dimensions, 'x') orelse return null;
+    _ = std.fmt.parseUnsigned(u32, dimensions[0..separator], 10) catch return null;
+    _ = std.fmt.parseUnsigned(u32, dimensions[separator + 1 ..], 10) catch return null;
+    const format_at = std.mem.lastIndexOfScalar(u8, fields[0..dimensions_at], ' ') orelse return null;
+    const format = fields[format_at + 1 .. dimensions_at];
+    if (format.len == 0 or format.len > 8) return null;
+    for (format) |ch| if (!std.ascii.isAlphanumeric(ch)) return null;
+    return .{ .format = format, .dimensions = dimensions };
 }
 
 fn window_entries(arena: Allocator, windows: []const windows_native.Window) ![]Entry {
@@ -258,7 +286,7 @@ pub fn activate(allocator: Allocator, io: std.Io, mode: Mode, value: []const u8)
             if (g_app_info_launch(app, null, context, null) == 0) return error.LaunchFailed;
         },
         .clipboard => {
-            const data = try capture(allocator, io, &.{ "cliphist", "decode", value }, 32 * 1024 * 1024);
+            const data = try decode_clipboard(allocator, io, value, 32 * 1024 * 1024);
             defer allocator.free(data);
             const content_type = g_content_type_guess(null, data.ptr, data.len, null);
             defer g_free(content_type);
@@ -286,6 +314,10 @@ fn restore_variable(context: *LaunchContext, name: [*:0]const u8, saved: [*:0]co
         g_app_launch_context_unsetenv(context, name);
     }
     g_app_launch_context_unsetenv(context, saved);
+}
+
+pub fn decode_clipboard(allocator: Allocator, io: std.Io, key: []const u8, limit: usize) ![]u8 {
+    return capture(allocator, io, &.{ "cliphist", "decode", key }, limit);
 }
 
 fn capture(allocator: Allocator, io: std.Io, argv: []const []const u8, limit: usize) ![]u8 {
@@ -356,4 +388,12 @@ test "window icons prefer an exact desktop match over a suffix match" {
     try std.testing.expectEqualStrings("terminal", window_icon(&apps_catalog, .{ .title = "Shell", .value = "0x2", .detail = "Term.desktop" }));
     try std.testing.expectEqualStrings("editor-flatpak", window_icon(apps_catalog[0..1], .{ .title = "Notes", .value = "0x3", .detail = "Editor" }));
     try std.testing.expectEqualStrings("unknown", window_icon(&apps_catalog, .{ .title = "Other", .value = "0x4", .detail = "unknown" }));
+}
+
+test "clipboard history distinguishes image summaries from generic binary clips" {
+    const image = clipboard_image_info("[[ binary data 13 KiB png 1024x1024 ]]").?;
+    try std.testing.expectEqualStrings("png", image.format);
+    try std.testing.expectEqualStrings("1024x1024", image.dimensions);
+    try std.testing.expect(clipboard_image_info("[[ binary data 13 KiB ]]") == null);
+    try std.testing.expect(clipboard_image_info("[[ binary data ]]") == null);
 }

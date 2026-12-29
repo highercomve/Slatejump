@@ -9,7 +9,7 @@ On Linux, Slatejump runs with Cairo. Its startup script drops the session's GLX 
 | Key | Action |
 | --- | --- |
 | F1 | Search installed applications or enter a calculation such as `20% off 150` |
-| F2 | Search existing `cliphist` entries on Hyprland |
+| F2 | Search and preview `cliphist` text and images where clipboard history is available |
 | F3 | Search open windows |
 | Tab / Shift+Tab | Cycle forward or backward through the available modes |
 | F4 | Check for updates, then install and restart |
@@ -70,6 +70,10 @@ zig build package-app package-dmg -Doptimize=ReleaseSafe -Dmacos-sign-identity=-
 
 The app and disk image are under `zig-out/package`. The app is ad-hoc signed with the hardened runtime. Apple notarization requires a Developer ID signature.
 
+## Clipboard previews
+
+Open Clipboard with F2 or Tab. Move through the results with the arrow keys or click a row to preview the selected clip. Press Enter to copy the original clip. Slatejump loads one preview at a time and scales images to fit the pane.
+
 ## Window switching
 
 Use Tab to reach Windows, search for a window, and press Enter to focus that exact window. Slatejump uses the Wayland foreign toplevel management protocol on Hyprland, Sway, and compatible compositors, EWMH on X11, and the Accessibility API on macOS.
@@ -88,7 +92,7 @@ On macOS, add Slatejump in **System Settings → Privacy & Security → Accessib
 
 Press F4 or select **Check for updates** to check the latest GitHub release. Slatejump uses Oriel's updater to verify the signed manifest and package before replacing the installed executable on Linux or the app bundle on macOS. Select **Restart** to open the new version. Install Slatejump in a location your user can write to.
 
-GitHub Actions builds and tests Linux x86_64 and macOS Apple Silicon on every pull request and push to `main`. A tag that matches the version in `build.zig.zon`, such as `v0.2.6`, publishes both installers and a shared `latest.json` for Oriel. The release job signs the manifest using the `SLATEJUMP_UPDATE_KEY` repository secret. The matching public key is embedded in the launcher.
+GitHub Actions builds and tests Linux x86_64 and macOS Apple Silicon on every pull request and push to `main`. A tag that matches the version in `build.zig.zon`, such as `v0.2.7`, publishes both installers and a shared `latest.json` for Oriel. The release job signs the manifest using the `SLATEJUMP_UPDATE_KEY` repository secret. The matching public key is embedded in the launcher.
 
 ## Validation
 
