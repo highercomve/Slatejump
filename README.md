@@ -26,3 +26,17 @@ zig build -Doptimize=ReleaseFast
 install -Dm755 zig-out/bin/oriel-launcher "$HOME/.local/bin/oriel-launcher"
 hyprctl reload
 ```
+
+## Validation
+
+```sh
+zig build atlas -- --check warn
+zig build ward-check -- --check warn
+zig build test -Doptimize=ReleaseSafe
+zig build -Dheap_leak_check=true -Doptimize=ReleaseSafe -p zig-out/heap-check
+GSK_RENDERER=cairo zig-out/heap-check/bin/oriel-launcher
+```
+
+ZigAtlas and Zigward write reports under `zig-out/atlas` and `zig-out/ward-check`. The provider tests use Zigward to fail each allocation in turn. The diagnostic launcher checks its own Zig allocations after the window closes.
+
+Add `-Dframework_heap_leak_check=true` to check Oriel's heap separately. Oriel 0.23.4 retains the Linux overlay list's backing allocation at shutdown, which the framework check reports.

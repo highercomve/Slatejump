@@ -57,7 +57,35 @@ const Stack = struct {
         self.operators[self.operator_count] = op;
         self.operator_count += 1;
     }
+
+    fn accept_operator(self: *Stack, ch: u8) ?Expected {
+        switch (ch) {
+            ')' => {
+                while (self.top()) |top_op| {
+                    if (top_op == '(') {
+                        self.operator_count -= 1;
+                        return .operator;
+                    }
+                    if (!self.reduce()) return null;
+                }
+                return null;
+            },
+            '%' => self.values[self.value_count - 1] /= 100,
+            '+', '-', '*', '/' => {
+                while (self.top()) |top_op| {
+                    if (precedence(top_op) < precedence(ch)) break;
+                    if (!self.reduce()) return null;
+                }
+                self.push(ch);
+                return .operand;
+            },
+            else => return null,
+        }
+        return .operator;
+    }
 };
+
+const Expected = enum { operand, operator };
 
 fn precedence(op: u8) u8 {
     return switch (op) {
@@ -72,53 +100,40 @@ fn arithmetic(expression: []const u8) ?f64 {
     std.debug.assert(expression.len <= max_input);
     var stack: Stack = .{};
     var position: usize = 0;
-    var need_value = true;
+    var expected: Expected = .operand;
     while (position < expression.len) : (position += 1) {
         const ch = expression[position];
         if (std.ascii.isWhitespace(ch)) continue;
-        if (need_value) {
+        if (expected == .operand) {
             switch (ch) {
                 '(' => stack.push(ch),
                 '+', '-' => stack.push(if (ch == '-') '~' else '#'),
                 '0'...'9', '.' => {
-                    var end = position + 1;
-                    while (end < expression.len and (std.ascii.isDigit(expression[end]) or expression[end] == '.')) : (end += 1) {}
+                    const end = number_end(expression, position);
                     const value = std.fmt.parseFloat(f64, expression[position..end]) catch return null;
                     if (!std.math.isFinite(value)) return null;
                     stack.values[stack.value_count] = value;
                     stack.value_count += 1;
                     position = end - 1;
-                    need_value = false;
+                    expected = .operator;
                 },
                 else => return null,
             }
             continue;
         }
-        switch (ch) {
-            ')' => {
-                while (stack.top() != null and stack.top().? != '(') {
-                    if (!stack.reduce()) return null;
-                }
-                if (stack.top() == null) return null;
-                stack.operator_count -= 1;
-            },
-            '%' => stack.values[stack.value_count - 1] /= 100,
-            '+', '-', '*', '/' => {
-                while (stack.top()) |top| {
-                    if (precedence(top) < precedence(ch)) break;
-                    if (!stack.reduce()) return null;
-                }
-                stack.push(ch);
-                need_value = true;
-            },
-            else => return null,
-        }
+        expected = stack.accept_operator(ch) orelse return null;
     }
-    if (need_value) return null;
+    if (expected == .operand) return null;
     while (stack.operator_count != 0) {
         if (!stack.reduce()) return null;
     }
     return if (stack.value_count == 1) stack.values[0] else null;
+}
+
+fn number_end(expression: []const u8, start: usize) usize {
+    var end = start + 1;
+    while (end < expression.len and (std.ascii.isDigit(expression[end]) or expression[end] == '.')) : (end += 1) {}
+    return end;
 }
 
 test "precedence, percentages and unary signs" {

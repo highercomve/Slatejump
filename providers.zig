@@ -28,18 +28,44 @@ pub const Entry = struct {
     value: []const u8,
 };
 
+pub const Catalog = struct {
+    arena: std.heap.ArenaAllocator,
+    entries: []const Entry,
+
+    pub fn deinit(self: *Catalog) void {
+        self.arena.deinit();
+        self.* = undefined;
+    }
+};
+
 const max_entries = 4096;
 const max_preview = 280;
 const command_timeout: std.Io.Timeout = .{
     .duration = .{ .raw = .fromMilliseconds(1200), .clock = .awake },
 };
 
-pub fn load(allocator: Allocator, io: std.Io, mode: Mode) ![]Entry {
-    return switch (mode) {
-        .apps => apps(allocator),
-        .clipboard => clipboard(allocator, io),
-        .windows => windows(allocator, io),
+const Source = union(Mode) { apps: void, clipboard: []const u8, windows: []const u8 };
+
+pub fn load(allocator: Allocator, io: std.Io, mode: Mode) !Catalog {
+    if (mode == .apps) return build_catalog(allocator, .apps);
+    const output = switch (mode) {
+        .apps => unreachable,
+        .clipboard => try capture(allocator, io, &.{ "cliphist", "list" }, 2 * 1024 * 1024),
+        .windows => try capture(allocator, io, &.{ "hyprctl", "-j", "clients" }, 4 * 1024 * 1024),
     };
+    defer allocator.free(output);
+    return build_catalog(allocator, if (mode == .clipboard) .{ .clipboard = output } else .{ .windows = output });
+}
+
+fn build_catalog(allocator: Allocator, source: Source) !Catalog {
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    errdefer arena.deinit();
+    const entries = switch (source) {
+        .apps => try apps(arena.allocator()),
+        .clipboard => |output| try clipboard(arena.allocator(), output),
+        .windows => |output| try windows(allocator, arena.allocator(), output),
+    };
+    return .{ .arena = arena, .entries = entries };
 }
 
 fn text(source: []const u8, fallback: []const u8) []const u8 {
@@ -50,7 +76,7 @@ fn text(source: []const u8, fallback: []const u8) []const u8 {
         std.mem.indexOfScalar(u8, preview, 0) == null) preview else fallback;
 }
 
-fn apps(allocator: Allocator) ![]Entry {
+fn apps(arena: Allocator) ![]Entry {
     const list = g_app_info_get_all();
     defer g_list_free_full(list, g_object_unref);
     var entries: std.ArrayList(Entry) = .empty;
@@ -63,10 +89,10 @@ fn apps(allocator: Allocator) ![]Entry {
         const desktop_id = std.mem.span(g_app_info_get_id(app) orelse continue);
         const title = text(std.mem.span(g_app_info_get_display_name(app)), desktop_id);
         const description = if (g_app_info_get_description(app)) |value| text(std.mem.span(value), "") else "";
-        try entries.append(allocator, .{
-            .title = try allocator.dupe(u8, title),
-            .detail = try allocator.dupe(u8, description),
-            .value = try allocator.dupe(u8, desktop_id),
+        try entries.append(arena, .{
+            .title = try arena.dupe(u8, title),
+            .detail = try arena.dupe(u8, description),
+            .value = try arena.dupe(u8, desktop_id),
         });
     }
     std.mem.sort(Entry, entries.items, {}, struct {
@@ -74,24 +100,22 @@ fn apps(allocator: Allocator) ![]Entry {
             return std.ascii.lessThanIgnoreCase(a.title, b.title);
         }
     }.less_than);
-    return entries.toOwnedSlice(allocator);
+    return entries.toOwnedSlice(arena);
 }
 
-fn clipboard(allocator: Allocator, io: std.Io) ![]Entry {
-    const output = try capture(allocator, io, &.{ "cliphist", "list" }, 2 * 1024 * 1024);
-    defer allocator.free(output);
+fn clipboard(arena: Allocator, output: []const u8) ![]Entry {
     var entries: std.ArrayList(Entry) = .empty;
     var lines = std.mem.tokenizeScalar(u8, output, '\n');
     for (0..max_entries) |_| {
         const line = lines.next() orelse break;
         const separator = std.mem.indexOfScalar(u8, line, '\t') orelse continue;
         _ = std.fmt.parseUnsigned(u64, line[0..separator], 10) catch continue;
-        try entries.append(allocator, .{
-            .title = try allocator.dupe(u8, text(line[separator + 1 ..], "Clipboard item")),
-            .value = try allocator.dupe(u8, line[0..separator]),
+        try entries.append(arena, .{
+            .title = try arena.dupe(u8, text(line[separator + 1 ..], "Clipboard item")),
+            .value = try arena.dupe(u8, line[0..separator]),
         });
     }
-    return entries.toOwnedSlice(allocator);
+    return entries.toOwnedSlice(arena);
 }
 
 const Window = struct {
@@ -102,22 +126,20 @@ const Window = struct {
     hidden: bool,
 };
 
-fn windows(allocator: Allocator, io: std.Io) ![]Entry {
-    const output = try capture(allocator, io, &.{ "hyprctl", "-j", "clients" }, 4 * 1024 * 1024);
-    defer allocator.free(output);
+fn windows(allocator: Allocator, arena: Allocator, output: []const u8) ![]Entry {
     const parsed = try std.json.parseFromSlice([]Window, allocator, output, .{ .ignore_unknown_fields = true });
     defer parsed.deinit();
     var entries: std.ArrayList(Entry) = .empty;
     for (parsed.value[0..@min(parsed.value.len, max_entries)]) |window| {
         if (!window.mapped or window.hidden or !std.mem.startsWith(u8, window.address, "0x")) continue;
         _ = std.fmt.parseUnsigned(u64, window.address[2..], 16) catch continue;
-        try entries.append(allocator, .{
-            .title = try allocator.dupe(u8, text(window.title, text(window.class, "Window"))),
-            .detail = try allocator.dupe(u8, text(window.class, "")),
-            .value = try allocator.dupe(u8, window.address),
+        try entries.append(arena, .{
+            .title = try arena.dupe(u8, text(window.title, text(window.class, "Window"))),
+            .detail = try arena.dupe(u8, text(window.class, "")),
+            .value = try arena.dupe(u8, window.address),
         });
     }
-    return entries.toOwnedSlice(allocator);
+    return entries.toOwnedSlice(arena);
 }
 
 pub fn activate(allocator: Allocator, io: std.Io, mode: Mode, value: []const u8) !void {
@@ -209,4 +231,34 @@ pub fn copy(io: std.Io, bytes: []const u8, mime: []const u8) !void {
     child.stdin = null;
     const term = try child.wait(io);
     if (term != .exited or term.exited != 0) return error.ClipboardWriteFailed;
+}
+
+test "clipboard catalog releases its entries on allocation failure" {
+    try @import("zigward").checkErrorPaths(check_catalog, .{
+        @as(Source, .{ .clipboard = "8\tProject notes\nbad\tInvalid ID\n4\tEarlier item\n" }),
+        "8",
+        "Project notes",
+        @as(usize, 2),
+    });
+}
+
+test "window catalog releases temporary JSON and entries on allocation failure" {
+    const json =
+        \\[{"address":"0x123","title":"Notes","class":"editor","mapped":true,"hidden":false},
+        \\ {"address":"0x234","title":"Hidden","class":"editor","mapped":true,"hidden":true}]
+    ;
+    try @import("zigward").checkErrorPaths(check_catalog, .{
+        @as(Source, .{ .windows = json }),
+        "0x123",
+        "Notes",
+        @as(usize, 1),
+    });
+}
+
+fn check_catalog(allocator: Allocator, source: Source, value: []const u8, title: []const u8, count: usize) !void {
+    var catalog = try build_catalog(allocator, source);
+    defer catalog.deinit();
+    try std.testing.expectEqual(count, catalog.entries.len);
+    try std.testing.expectEqualStrings(value, catalog.entries[0].value);
+    try std.testing.expectEqualStrings(title, catalog.entries[0].title);
 }
