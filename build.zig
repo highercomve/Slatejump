@@ -1,6 +1,6 @@
 const std = @import("std");
 const oriel = @import("oriel");
-const roots: []const []const u8 = &.{ "build.zig", "main.zig", "providers.zig", "calculator.zig", "updates.zig", "icons.zig", "window_source.zig", "apple.zig", "clipboard_preview.zig" };
+const roots: []const []const u8 = &.{ "build.zig", "main.zig", "providers.zig", "calculator.zig", "updates.zig", "icons.zig", "window_source.zig", "apple.zig", "clipboard_preview.zig", "resize.zig" };
 const generated: []const []const u8 = &.{ "zig-pkg", ".zig-cache", "zig-out" };
 
 pub fn build(b: *std.Build) void {
@@ -91,6 +91,7 @@ pub fn build(b: *std.Build) void {
         .layers = &.{
             .{ .name = "build", .paths = &.{"build.zig"} },
             .{ .name = "ui", .paths = &.{"main.zig"}, .thin = true },
+            .{ .name = "resize", .paths = &.{"resize.zig"} },
             .{ .name = "clipboard-preview", .paths = &.{"clipboard_preview.zig"} },
             .{ .name = "providers", .paths = &.{"providers.zig"} },
             .{ .name = "icons", .paths = &.{"icons.zig"} },

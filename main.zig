@@ -7,6 +7,7 @@ const providers = @import("providers.zig");
 const updates = @import("updates.zig");
 const icons = @import("icons.zig");
 const previews = @import("clipboard_preview.zig");
+const resize = @import("resize.zig");
 const ui = oriel.ui;
 const heap_leak_check = @import("launcher_options").heap_leak_check;
 const LauncherHeap = if (heap_leak_check) @import("zigward").Ward(.{ .track_leaks = true }) else void;
@@ -17,7 +18,7 @@ const base = 100;
 const shell_style = 1000;
 const row_style = 2000;
 const row_base = 3000;
-const visible_rows = 7;
+const visible_rows = resize.visible_rows;
 const active_color: ui.Color = .{ 40, 62, 57, 1 };
 const row_color: ui.Color = .{ 37, 53, 58, 1 };
 const spacing = " \t\r\n";
@@ -49,6 +50,7 @@ const State = struct {
     message: []const u8 = "",
     preview: previews.Pane = .{},
     exclusive_layer: bool = false,
+    resize_animation: resize.Animation = .{},
     update_phase: UpdatePhase = .idle,
     update_text: [64]u8 = undefined,
     update_text_len: usize = 0,
@@ -112,8 +114,8 @@ fn run(init: std.process.Init) !u8 {
         .command_workers = 1,
         .window = .{
             .title = "Slatejump",
-            .width = 652,
-            .height = 448,
+            .width = resize.initial.width,
+            .height = resize.initial.height,
             .decorations = false,
             .resizable = false,
             .transparent = true,
@@ -163,6 +165,7 @@ fn boot(engine: *ui.Engine) !void {
 }
 
 fn timer_fired(engine: *ui.Engine, timer: u32) !void {
+    if (timer == resize.timer_id) return state.resize_animation.tick(engine, state.io);
     if (comptime providers.has_clipboard_history) {
         if (timer == previews.timer_id) return state.preview.timer(engine);
     }
@@ -251,6 +254,7 @@ fn render(engine: *ui.Engine) !void {
     try color(engine, id("windows"), if (state.mode == .windows) active_color else null);
     try render_rows(engine, total);
     if (comptime providers.has_clipboard_history) try render_preview(engine);
+    state.resize_animation.request(engine, state.io, total, state.mode == .clipboard);
 }
 
 fn render_preview(engine: *ui.Engine) !void {

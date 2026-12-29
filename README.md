@@ -2,7 +2,7 @@
 
 <img src="assets/icon.png" width="112" height="112" alt="Slatejump logo">
 
-A keyboard-driven launcher for Linux and macOS. It uses Zig and compiled `.oriel` views and exits when dismissed or when an action succeeds.
+A keyboard-driven launcher for Linux and macOS. It uses Zig and compiled `.oriel` views and exits when dismissed or when an action succeeds. The window adjusts to the result count and widens for clipboard previews.
 
 On Linux, Slatejump runs with Cairo. Its startup script drops the session's GLX vendor override to avoid loading unused graphics libraries, and apps it opens receive the original graphics settings.
 
@@ -102,7 +102,7 @@ gnome-extensions enable slatejump-windows@highercomve.github.io
 
 Press F4 or select **Check for updates** to check the latest GitHub release. Slatejump uses Oriel's updater to verify the signed manifest and package before replacing the installed executable on Linux or the app bundle on macOS. Select **Restart** to open the new version. Install Slatejump in a location your user can write to.
 
-GitHub Actions builds and tests Linux x86_64 and macOS Apple Silicon on every pull request and push to `main`. A tag that matches the version in `build.zig.zon`, such as `v0.2.9`, publishes both installers and a shared `latest.json` for Oriel. The release job signs the manifest using the `SLATEJUMP_UPDATE_KEY` repository secret. The matching public key is embedded in the launcher.
+GitHub Actions builds and tests Linux x86_64 and macOS Apple Silicon on every pull request and push to `main`. A tag that matches the version in `build.zig.zon`, such as `v0.2.10`, publishes both installers and a shared `latest.json` for Oriel. The release job signs the manifest using the `SLATEJUMP_UPDATE_KEY` repository secret. The matching public key is embedded in the launcher.
 
 ## Validation
 

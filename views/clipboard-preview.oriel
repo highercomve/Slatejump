@@ -1,4 +1,4 @@
-<column width="286" height="100%" shrink="0" min-height="0" padding="10" gap="8" background="#1e262e" border-width="1" border-color="#36424c" radius="10" clip="true">
+<column width="44%" min-width="260" height="100%" shrink="0" min-height="0" padding="10" gap="8" background="#1e262e" border-width="1" border-color="#36424c" radius="10" clip="true">
   <row height="22" shrink="0" align="center" gap="8">
     <text grow="1" min-width="0" nowrap="true" font-size="13" font-weight="600" color="#b1efd2">{kind}</text>
     <text nowrap="true" font-size="12" color="#a3b2bd">{detail}</text>
