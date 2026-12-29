@@ -19,7 +19,16 @@ On Linux, Slatejump runs with Cairo. Its startup script drops the session's GLX 
 
 ## Install
 
-Download a package from [GitHub Releases](https://github.com/highercomve/Slatejump/releases).
+Download and run [install.sh](https://github.com/highercomve/Slatejump/releases/latest/download/install.sh). It selects the package for your platform and verifies its SHA-256 checksum. On macOS it also verifies the app's code signature.
+
+```sh
+curl -fLO https://github.com/highercomve/Slatejump/releases/latest/download/install.sh
+sh install.sh
+```
+
+To install a specific release, pass its tag, for example `sh install.sh v0.2.6`.
+
+For a manual install, download a package from [GitHub Releases](https://github.com/highercomve/Slatejump/releases).
 
 - **Linux x86_64.** Extract `slatejump-x86_64-linux.tar.gz` into an empty directory and run `./scripts/install.sh`. The installer places the launcher in `~/.local/bin/slatejump`. Install GTK 4 and gtk4-layer-shell using your system package manager.
 - **macOS Apple Silicon.** Open the DMG and copy Slatejump to `~/Applications`. Grant Slatejump Accessibility permission to list and focus windows on macOS.

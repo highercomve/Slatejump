@@ -77,6 +77,14 @@ jobs:
           hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" dist/slatejump-*.dmg
           trap 'hdiutil detach "$mount_dir"' EXIT
           codesign --verify --deep --strict --verbose=2 "$mount_dir/Slatejump.app"
+      - name: Test the release installer on macOS
+        if: github.ref == 'refs/heads/main'
+        run: |
+          install_home=$(mktemp -d)
+          trap 'rm -rf "$install_home"' EXIT
+          mkdir -p "$install_home/Applications/Slatejump.app"
+          HOME="$install_home" sh install.sh
+          codesign --verify --deep --strict "$install_home/Applications/Slatejump.app"
       - uses: actions/upload-artifact@v4
         with:
           name: slatejump-macos
@@ -110,6 +118,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd dist && sha256sum ./*.gz ./*.dmg ./latest.json > SHA256SUMS)
+          cp install.sh dist/
+          (cd dist && sha256sum ./*.gz ./*.dmg ./latest.json ./install.sh > SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" dist/* \
             --verify-tag --title "Slatejump $GITHUB_REF_NAME" --generate-notes

@@ -19,5 +19,5 @@
             .lazy = true,
         },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "main.zig", "calculator.zig", "providers.zig", "updates.zig", "icons.zig", "window_source.zig", "apple.zig", "native", "gnome", "views", "assets", "scripts", "README.md" },
+    .paths = .{ "build.zig", "build.zig.zon", "main.zig", "calculator.zig", "providers.zig", "updates.zig", "icons.zig", "window_source.zig", "apple.zig", "native", "gnome", "views", "assets", "scripts", "install.sh", "README.md" },
 }
