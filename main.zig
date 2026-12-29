@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const oriel = @import("oriel");
 const app = @import("oriel_app");
 const calculator = @import("calculator.zig");
@@ -47,6 +48,7 @@ const State = struct {
     row_icons: [visible_rows]?[]u8 = .{null} ** visible_rows,
     message: []const u8 = "",
     preview: previews.Pane = .{},
+    exclusive_layer: bool = false,
     update_phase: UpdatePhase = .idle,
     update_text: [64]u8 = undefined,
     update_text_len: usize = 0,
@@ -101,6 +103,9 @@ fn run(init: std.process.Init) !u8 {
     defer for (state.row_icons) |key| {
         if (key) |owned| allocator.free(owned);
     };
+    if (comptime builtin.os.tag == .linux) {
+        try oriel.hooks.subscribe(.{ .window_created = focus_layer_window });
+    }
     ui.configure(.{ .boot = boot, .event = event, .timer = timer_fired, .resolved = command_resolved });
     return oriel.main(init, .{ .commands = Commands }, .{
         .app = app.build,
@@ -117,6 +122,21 @@ fn run(init: std.process.Init) !u8 {
             .placement = .{ .anchor = .center },
         },
     });
+}
+
+fn focus_layer_window(window: oriel.hooks.Window) void {
+    if (window.native != .gtk or !std.mem.eql(u8, window.label, "main")) return;
+    const is_layer: *const fn (*anyopaque) callconv(.c) c_int =
+        @ptrCast(@alignCast(std.c.dlsym(null, "gtk_layer_is_layer_window") orelse return));
+    if (is_layer(window.native.gtk) == 0) return;
+    const set_keyboard: *const fn (*anyopaque, c_int) callconv(.c) void =
+        @ptrCast(@alignCast(std.c.dlsym(null, "gtk_layer_set_keyboard_mode") orelse return));
+
+    // Oriel's native window hook runs after layer setup and before mapping.
+    // The compositor gives keyboard focus back when this launcher closes.
+    const GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE = 1;
+    set_keyboard(window.native.gtk, GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE);
+    state.exclusive_layer = true;
 }
 
 fn id(comptime name: []const u8) i64 {
@@ -329,10 +349,30 @@ fn activate() !void {
         const index = state.matches.items[state.selected - @intFromBool(state.result_len != 0)];
         const entry = state.entries()[index];
         if (state.mode == .windows) {
-            if (state.other) |*catalog| try catalog.focus(entry.window_id) else return;
+            if (state.other) |*catalog| try focus_window(catalog, entry.window_id) else return;
         } else try providers.activate(state.allocator, state.io, state.mode, entry.value);
     }
     oriel.App.quit(0);
+}
+
+extern "gtk-4" fn gdk_display_get_default() ?*anyopaque;
+extern "gtk-4" fn gdk_display_sync(display: *anyopaque) void;
+
+fn focus_window(catalog: *providers.Catalog, window_id: u32) !void {
+    if (comptime builtin.os.tag == .linux) {
+        if (state.exclusive_layer) {
+            if (oriel.App.getWindow("main")) |window| {
+                // Release the layer-shell grab before asking the compositor
+                // to activate another window. Sync flushes the unmap first.
+                window.hide();
+                errdefer window.show();
+                if (gdk_display_get_default()) |display| gdk_display_sync(display);
+                try catalog.focus(window_id);
+                return;
+            }
+        }
+    }
+    try catalog.focus(window_id);
 }
 
 fn event(engine: *ui.Engine, node: i64, kind: []const u8, payload: []const u8) bool {

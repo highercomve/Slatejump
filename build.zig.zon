@@ -1,6 +1,6 @@
 .{
     .name = .slatejump,
-    .version = "0.2.8",
+    .version = "0.2.9",
     .fingerprint = 0xc23477fbf7128eac,
     .minimum_zig_version = "0.16.0",
     .dependencies = .{

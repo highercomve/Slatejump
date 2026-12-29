@@ -8,6 +8,10 @@
       <text font-size="10" color="#b1efd2" font-weight="700" nowrap="true">{tag}</text>
     </row>
   </row>
-  <text grow="1" basis="0" min-width="0" clip="true" nowrap="true" color="#eef3f2" font-size="15" font-weight="600">{title}</text>
-  <text max-width="220" shrink="1" clip="true" nowrap="true" color="#a3b2bd" font-size="12">{detail}</text>
+  <row grow="1" basis="0" min-width="0" height="100%" align="center" clip="true">
+    <text min-width="0" nowrap="true" color="#eef3f2" font-size="15" font-weight="600">{title}</text>
+  </row>
+  <row max-width="180" min-width="0" shrink="1" height="100%" align="center" clip="true">
+    <text min-width="0" nowrap="true" color="#a3b2bd" font-size="12">{detail}</text>
+  </row>
 </row>
