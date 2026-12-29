@@ -11,6 +11,11 @@ extern "gio-2.0" fn g_app_info_should_show(*AppInfo) c_int;
 extern "gio-2.0" fn g_app_info_get_id(*AppInfo) ?[*:0]const u8;
 extern "gio-2.0" fn g_app_info_get_display_name(*AppInfo) [*:0]const u8;
 extern "gio-2.0" fn g_app_info_get_description(*AppInfo) ?[*:0]const u8;
+extern "gio-2.0" fn g_app_info_get_icon(*AppInfo) ?*anyopaque;
+extern "gio-2.0" fn g_icon_to_string(*anyopaque) ?[*:0]u8;
+extern "gio-2.0" fn g_desktop_app_info_get_type() usize;
+extern "gio-2.0" fn g_desktop_app_info_get_startup_wm_class(*AppInfo) ?[*:0]const u8;
+extern "gobject-2.0" fn g_type_check_instance_is_a(*AppInfo, usize) c_int;
 extern "gio-2.0" fn g_desktop_app_info_new([*:0]const u8) ?*AppInfo;
 extern "gio-2.0" fn g_app_info_launch(*AppInfo, ?*List, ?*LaunchContext, ?*?*anyopaque) c_int;
 extern "gio-2.0" fn g_app_launch_context_new() *LaunchContext;
@@ -27,6 +32,8 @@ pub const has_hyprland_providers = builtin.os.tag == .linux;
 pub const Entry = struct {
     title: []const u8,
     detail: []const u8 = "",
+    icon: []const u8 = "",
+    desktop_class: []const u8 = "",
     value: []const u8,
 };
 
@@ -86,6 +93,7 @@ fn apps(arena: Allocator) ![]Entry {
     const list = g_app_info_get_all();
     defer g_list_free_full(list, g_object_unref);
     var entries: std.ArrayList(Entry) = .empty;
+    const desktop_type = g_desktop_app_info_get_type();
     var next = list;
     for (0..max_entries) |_| {
         const node = next orelse break;
@@ -95,8 +103,16 @@ fn apps(arena: Allocator) ![]Entry {
         const desktop_id = std.mem.span(g_app_info_get_id(app) orelse continue);
         const title = text(std.mem.span(g_app_info_get_display_name(app)), desktop_id);
         const description = if (g_app_info_get_description(app)) |value| text(std.mem.span(value), "") else "";
+        const serialized_icon = if (g_app_info_get_icon(app)) |icon| g_icon_to_string(icon) else null;
+        defer if (serialized_icon) |icon| g_free(icon);
+        const desktop_class = if (g_type_check_instance_is_a(app, desktop_type) != 0)
+            g_desktop_app_info_get_startup_wm_class(app)
+        else
+            null;
         try entries.append(arena, .{
             .title = try arena.dupe(u8, title),
+            .icon = if (serialized_icon) |icon| try arena.dupe(u8, std.mem.span(icon)) else "",
+            .desktop_class = if (desktop_class) |name| try arena.dupe(u8, text(std.mem.span(name), "")) else "",
             .detail = try arena.dupe(u8, description),
             .value = try arena.dupe(u8, desktop_id),
         });
@@ -141,9 +157,11 @@ fn append_mac_apps(arena: Allocator, io: std.Io, path: []const u8, entries: *std
         if (item.kind != .directory and item.kind != .sym_link) continue;
         if (!std.ascii.endsWithIgnoreCase(item.name, suffix) or item.name.len == suffix.len) continue;
         const title = text(item.name[0 .. item.name.len - suffix.len], "Application");
+        const bundle = try std.fs.path.join(arena, &.{ path, item.name });
         try entries.append(arena, .{
             .title = try arena.dupe(u8, title),
-            .value = try std.fs.path.join(arena, &.{ path, item.name }),
+            .value = bundle,
+            .icon = bundle,
         });
     }
 }
@@ -167,6 +185,7 @@ const Window = struct {
     address: []const u8,
     title: []const u8,
     class: []const u8,
+    initialClass: []const u8 = "",
     mapped: bool,
     hidden: bool,
 };
@@ -181,10 +200,31 @@ fn windows(allocator: Allocator, arena: Allocator, output: []const u8) ![]Entry 
         try entries.append(arena, .{
             .title = try arena.dupe(u8, text(window.title, text(window.class, "Window"))),
             .detail = try arena.dupe(u8, text(window.class, "")),
+            .desktop_class = try arena.dupe(u8, text(window.initialClass, "")),
             .value = try arena.dupe(u8, window.address),
         });
     }
     return entries.toOwnedSlice(arena);
+}
+
+pub fn window_icon(entries: []const Entry, window: Entry) []const u8 {
+    const class = if (window.desktop_class.len != 0) window.desktop_class else window.detail;
+    if (class.len == 0) return "";
+    var suffix_match: []const u8 = "";
+    for (entries) |entry| {
+        if (entry.icon.len == 0) continue;
+        const desktop_id = if (std.ascii.endsWithIgnoreCase(entry.value, ".desktop"))
+            entry.value[0 .. entry.value.len - ".desktop".len]
+        else
+            entry.value;
+        if (std.ascii.eqlIgnoreCase(class, desktop_id) or std.ascii.eqlIgnoreCase(class, entry.desktop_class))
+            return entry.icon;
+        if (suffix_match.len == 0) {
+            const separator = std.mem.lastIndexOfScalar(u8, desktop_id, '.') orelse continue;
+            if (std.ascii.eqlIgnoreCase(class, desktop_id[separator + 1 ..])) suffix_match = entry.icon;
+        }
+    }
+    return if (suffix_match.len != 0) suffix_match else class;
 }
 
 pub fn activate(allocator: Allocator, io: std.Io, mode: Mode, value: []const u8) !void {
@@ -312,4 +352,16 @@ fn check_catalog(allocator: Allocator, source: Source, value: []const u8, title:
     try std.testing.expectEqual(count, catalog.entries.len);
     try std.testing.expectEqualStrings(value, catalog.entries[0].value);
     try std.testing.expectEqualStrings(title, catalog.entries[0].title);
+}
+
+test "window icons prefer an exact desktop match over a suffix match" {
+    const apps_catalog = [_]Entry{
+        .{ .title = "Editor", .value = "org.example.Editor.desktop", .icon = "editor-flatpak" },
+        .{ .title = "Editor (native)", .value = "editor.desktop", .icon = "editor-native" },
+        .{ .title = "Terminal", .value = "com.example.Terminal.desktop", .desktop_class = "Term", .icon = "terminal" },
+    };
+    try std.testing.expectEqualStrings("editor-native", window_icon(&apps_catalog, .{ .title = "Notes", .value = "0x1", .detail = "Editor" }));
+    try std.testing.expectEqualStrings("terminal", window_icon(&apps_catalog, .{ .title = "Shell", .value = "0x2", .detail = "Shell", .desktop_class = "Term" }));
+    try std.testing.expectEqualStrings("editor-flatpak", window_icon(apps_catalog[0..1], .{ .title = "Notes", .value = "0x3", .detail = "Editor" }));
+    try std.testing.expectEqualStrings("unknown", window_icon(&apps_catalog, .{ .title = "Other", .value = "0x4", .detail = "unknown" }));
 }

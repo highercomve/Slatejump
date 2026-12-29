@@ -4,6 +4,7 @@ const app = @import("oriel_app");
 const calculator = @import("calculator.zig");
 const providers = @import("providers.zig");
 const updates = @import("updates.zig");
+const icons = @import("icons.zig");
 const ui = oriel.ui;
 const heap_leak_check = @import("launcher_options").heap_leak_check;
 const LauncherHeap = if (heap_leak_check) @import("zigward").Ward(.{ .track_leaks = true }) else void;
@@ -35,6 +36,7 @@ const State = struct {
     offset: usize = 0,
     result: [64]u8 = undefined,
     result_len: usize = 0,
+    row_icons: [visible_rows]?[]u8 = .{null} ** visible_rows,
     message: []const u8 = "",
     update_phase: UpdatePhase = .idle,
     update_text: [64]u8 = undefined,
@@ -87,6 +89,9 @@ fn run(init: std.process.Init) !u8 {
     defer if (state.apps) |*catalog| catalog.deinit();
     defer if (state.other) |*catalog| catalog.deinit();
     defer updates.deinit();
+    defer for (state.row_icons) |key| {
+        if (key) |owned| allocator.free(owned);
+    };
     ui.configure(.{ .boot = boot, .event = event, .timer = focus_search, .resolved = update_resolved });
     return oriel.main(init, .{ .commands = updates.Commands }, .{
         .app = app.build,
@@ -236,11 +241,40 @@ fn render_rows(engine: *ui.Engine, total: usize) !void {
         };
         row.* = row_base + @as(i64, @intCast(slot * Row.node_count));
         if (engine.tree.get(row.*) == null) {
+            if (state.row_icons[slot]) |key| state.allocator.free(key);
+            state.row_icons[slot] = null;
             _ = try Row.mount(&engine.tree, row.*, row_style, bindings);
         } else try Row.update(&engine.tree, row.*, bindings);
+        try render_icon(engine, row.*, slot, row_icon_key(entry, calc));
         try color(engine, row.*, if (index == state.selected) row_color else null);
     }
     if (!try engine.tree.stampKids(id("results"), ids[0..count])) return error.InvalidResultsView;
+}
+
+fn row_icon_key(entry: providers.Entry, calc: bool) []const u8 {
+    if (calc or state.mode == .clipboard) return "";
+    const icon = if (state.mode == .windows)
+        providers.window_icon(if (state.apps) |catalog| catalog.entries else &.{}, entry)
+    else
+        entry.icon;
+    return if (icon.len != 0) icon else icons.default_app;
+}
+
+fn render_icon(engine: *ui.Engine, row: i64, slot: usize, key: []const u8) !void {
+    const prior = state.row_icons[slot];
+    if (prior) |previous| {
+        if (std.mem.eql(u8, previous, key)) return;
+    }
+    const owned = try state.allocator.dupe(u8, key);
+    errdefer state.allocator.free(owned);
+    const data = if (key.len != 0) try icons.load(state.allocator, key) else null;
+    defer if (data) |bytes| state.allocator.free(bytes);
+    const image = Row.id("icon", row);
+    try engine.tree.setImageData(image, data);
+    try ui.setVisible(&engine.tree, image, data != null);
+    try ui.setVisible(&engine.tree, Row.id("badge", row), data == null);
+    if (prior) |previous| state.allocator.free(previous);
+    state.row_icons[slot] = owned;
 }
 
 fn color(engine: *ui.Engine, node: i64, background: ?ui.Color) !void {
@@ -326,6 +360,15 @@ fn handle_key(engine: *ui.Engine, payload: []const u8) !bool {
     const key = parsed.value.array.items[0];
     if (key != .string) return false;
     const eq = std.mem.eql;
+    if (eq(u8, key.string, "Tab") and providers.has_hyprland_providers) {
+        const args = parsed.value.array.items;
+        const modifiers = if (args.len > 1 and args[1] == .integer) args[1].integer else 0;
+        if (modifiers & ~@as(i64, 1) != 0) return false;
+        const modes = [_]providers.Mode{ .apps, .clipboard, .windows };
+        const step: usize = if (modifiers & 1 != 0) modes.len - 1 else 1;
+        try select_mode(engine, modes[(@intFromEnum(state.mode) + step) % modes.len]);
+        return true;
+    }
     if (eq(u8, key.string, "Escape")) oriel.App.quit(0) else if (eq(u8, key.string, "Enter"))
         try activate()
     else if (eq(u8, key.string, "ArrowDown") or eq(u8, key.string, "ArrowUp"))

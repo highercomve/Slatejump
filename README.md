@@ -11,6 +11,7 @@ On Linux, Slatejump runs with Cairo. Its startup script drops the session's GLX 
 | F1 | Search installed applications or enter a calculation such as `20% off 150` |
 | F2 | Search existing `cliphist` entries on Hyprland |
 | F3 | Search open Hyprland windows |
+| Tab / Shift+Tab | Cycle forward or backward through Apps, Clipboard, and Windows on Hyprland |
 | F4 | Check for updates, then install and restart |
 | Up / Down | Select a result |
 | Enter | Launch an app, copy a result, or focus a window |
@@ -64,7 +65,7 @@ The app and disk image are under `zig-out/package`. The app is ad-hoc signed wit
 
 Press F4 or select **Check for updates** to check the latest GitHub release. Slatejump uses Oriel's updater to verify the signed manifest and package before replacing the installed executable on Linux or the app bundle on macOS. Select **Restart** to open the new version. Install Slatejump in a location your user can write to.
 
-GitHub Actions builds and tests Linux x86_64 and macOS Apple Silicon on every pull request and push to `main`. A tag that matches the version in `build.zig.zon`, such as `v0.2.3`, publishes both installers and a shared `latest.json` for Oriel. The release job signs the manifest using the `SLATEJUMP_UPDATE_KEY` repository secret. The matching public key is embedded in the launcher.
+GitHub Actions builds and tests Linux x86_64 and macOS Apple Silicon on every pull request and push to `main`. A tag that matches the version in `build.zig.zon`, such as `v0.2.4`, publishes both installers and a shared `latest.json` for Oriel. The release job signs the manifest using the `SLATEJUMP_UPDATE_KEY` repository secret. The matching public key is embedded in the launcher.
 
 ## Validation
 

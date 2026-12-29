@@ -2,8 +2,11 @@
   result:hover: background=#293841
 </style>
 <row id="result" class="result" height="37" shrink="0" gap="10" align="center" padding="0,10,0,8" radius="8" clickable="true" role="button" label="{title}" clip="true">
-  <row width="34" height="25" shrink="0" justify="center" align="center" background="#253c36" radius="6">
-    <text font-size="10" color="#b1efd2" font-weight="700" nowrap="true">{tag}</text>
+  <row width="34" height="25" shrink="0" justify="center" align="center">
+    <image id="icon" src="" visible="false" position="absolute" left="5" top="0" width="24" height="24" fit="contain" />
+    <row id="badge" position="absolute" left="0" top="0" width="34" height="25" shrink="0" justify="center" align="center" background="#253c36" radius="6">
+      <text font-size="10" color="#b1efd2" font-weight="700" nowrap="true">{tag}</text>
+    </row>
   </row>
   <text grow="1" basis="0" min-width="0" clip="true" nowrap="true" color="#eef3f2" font-size="15" font-weight="600">{title}</text>
   <text max-width="220" shrink="1" clip="true" nowrap="true" color="#a3b2bd" font-size="12">{detail}</text>

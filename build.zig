@@ -1,6 +1,6 @@
 const std = @import("std");
 const oriel = @import("oriel");
-const roots: []const []const u8 = &.{ "build.zig", "main.zig", "providers.zig", "calculator.zig", "updates.zig" };
+const roots: []const []const u8 = &.{ "build.zig", "main.zig", "providers.zig", "calculator.zig", "updates.zig", "icons.zig" };
 const generated: []const []const u8 = &.{ "zig-pkg", ".zig-cache", "zig-out" };
 
 pub fn build(b: *std.Build) void {
@@ -56,7 +56,11 @@ pub fn build(b: *std.Build) void {
         },
         .update_public_key = std.mem.trim(u8, @embedFile("assets/update-public-key.txt"), " \t\r\n"),
     });
-    if (target.result.os.tag == .linux) link_gio(launcher.exe.root_module);
+    if (target.result.os.tag == .linux) {
+        link_gio(launcher.exe.root_module);
+        launcher.exe.root_module.linkSystemLibrary("gtk4", .{});
+        launcher.exe.root_module.linkSystemLibrary("gdk-pixbuf-2.0", .{});
+    }
 
     const tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("calculator.zig"),
@@ -87,6 +91,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "build", .paths = &.{"build.zig"} },
             .{ .name = "ui", .paths = &.{"main.zig"}, .thin = true },
             .{ .name = "providers", .paths = &.{"providers.zig"} },
+            .{ .name = "icons", .paths = &.{"icons.zig"} },
             .{ .name = "updater", .paths = &.{"updates.zig"} },
             .{ .name = "calculator", .paths = &.{"calculator.zig"} },
         },
