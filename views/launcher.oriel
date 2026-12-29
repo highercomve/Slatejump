@@ -14,7 +14,8 @@
     <row id="clipboard" class="mode" clickable="true" role="button" label="Clipboard"><text class="label">Clipboard</text></row>
     <row id="windows" class="mode" clickable="true" role="button" label="Windows"><text class="label">Windows</text></row>
     <view grow="1" />
-    <text class="key">F1 / F2 / F3</text>
+    <text id="provider-shortcuts" class="key">F1 / F2 / F3</text>
+    <row id="updates" class="mode" clickable="true" role="button" label="{update_label}"><text class="label">{update_label}</text></row>
   </row>
   <view grow="1" min-height="0" clip="true">
     <column id="results" position="absolute" top="0" right="0" bottom="0" left="0" clip="true" gap="3" />

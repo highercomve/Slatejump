@@ -3,6 +3,7 @@ const oriel = @import("oriel");
 const app = @import("oriel_app");
 const calculator = @import("calculator.zig");
 const providers = @import("providers.zig");
+const updates = @import("updates.zig");
 const ui = oriel.ui;
 const heap_leak_check = @import("launcher_options").heap_leak_check;
 const LauncherHeap = if (heap_leak_check) @import("zigward").Ward(.{ .track_leaks = true }) else void;
@@ -17,6 +18,8 @@ const visible_rows = 7;
 const active_color: ui.Color = .{ 40, 62, 57, 1 };
 const row_color: ui.Color = .{ 37, 53, 58, 1 };
 const spacing = " \t\r\n";
+const UpdatePhase = enum { idle, checking, ready, installing, installed, restarting, current, failed };
+const UpdateRequest = enum(u32) { check = 10, install, restart };
 
 const State = struct {
     io: std.Io,
@@ -33,6 +36,9 @@ const State = struct {
     result: [64]u8 = undefined,
     result_len: usize = 0,
     message: []const u8 = "",
+    update_phase: UpdatePhase = .idle,
+    update_text: [64]u8 = undefined,
+    update_text_len: usize = 0,
 
     fn count(self: *const State) usize {
         return self.matches.items.len + @intFromBool(self.result_len != 0);
@@ -80,8 +86,9 @@ fn run(init: std.process.Init) !u8 {
     defer state.matches.deinit(allocator);
     defer if (state.apps) |*catalog| catalog.deinit();
     defer if (state.other) |*catalog| catalog.deinit();
-    ui.configure(.{ .boot = boot, .event = event, .timer = focus_search });
-    return oriel.main(init, .{ .commands = struct {} }, .{
+    defer updates.deinit();
+    ui.configure(.{ .boot = boot, .event = event, .timer = focus_search, .resolved = update_resolved });
+    return oriel.main(init, .{ .commands = updates.Commands }, .{
         .app = app.build,
         .command_workers = 1,
         .window = .{
@@ -109,8 +116,14 @@ fn boot(engine: *ui.Engine) !void {
         .{ .name = "message", .value = "" },
         .{ .name = "count", .value = "" },
         .{ .name = "action", .value = "Open" },
+        .{ .name = "update_label", .value = update_label() },
     });
     engine.tree.root = engine.tree.get(base);
+    if (comptime !providers.has_hyprland_providers) {
+        try ui.setVisible(&engine.tree, id("clipboard"), false);
+        try ui.setVisible(&engine.tree, id("windows"), false);
+        try ui.setVisible(&engine.tree, id("provider-shortcuts"), false);
+    }
     state.apps = try providers.load(state.allocator, state.io, .apps);
     try state.matches.ensureTotalCapacity(state.allocator, state.entries().len);
     try search(engine);
@@ -124,6 +137,7 @@ fn focus_search(engine: *ui.Engine, _: u32) !void {
 }
 
 fn select_mode(engine: *ui.Engine, mode: providers.Mode) !void {
+    if (!providers.has_hyprland_providers and mode != .apps) return;
     if (mode == state.mode) return;
     try state.change_mode(mode);
     try search(engine);
@@ -190,6 +204,7 @@ fn render(engine: *ui.Engine) !void {
         .{ .name = "message", .value = message },
         .{ .name = "count", .value = count },
         .{ .name = "action", .value = if (is_copy()) "Copy" else if (state.mode == .windows) "Focus" else "Open" },
+        .{ .name = "update_label", .value = update_label() },
     });
     try ui.setVisible(&engine.tree, id("empty"), total == 0);
     try color(engine, id("apps"), if (state.mode == .apps) active_color else null);
@@ -266,6 +281,7 @@ fn event(engine: *ui.Engine, node: i64, kind: []const u8, payload: []const u8) b
             .{ .name = "message", .value = "" },
             .{ .name = "count", .value = "Action failed" },
             .{ .name = "action", .value = if (is_copy()) "Copy" else if (state.mode == .windows) "Focus" else "Open" },
+            .{ .name = "update_label", .value = update_label() },
         }) catch |update_error| std.log.err("launcher view: {s}", .{@errorName(update_error)});
         return true;
     };
@@ -284,6 +300,10 @@ fn handle_event(engine: *ui.Engine, node: i64, kind: []const u8, payload: []cons
     }
     if (eq(u8, kind, "key")) return handle_key(engine, payload);
     if (!eq(u8, kind, "click")) return false;
+    if (node == id("updates")) {
+        try request_update(engine);
+        return true;
+    }
     if (node == id("apps")) try select_mode(engine, .apps) else if (node == id("clipboard"))
         try select_mode(engine, .clipboard)
     else if (node == id("windows"))
@@ -314,7 +334,62 @@ fn handle_key(engine: *ui.Engine, payload: []const u8) !bool {
         try select_mode(engine, .clipboard)
     else if (eq(u8, key.string, "F3"))
         try select_mode(engine, .windows)
+    else if (eq(u8, key.string, "F4"))
+        try request_update(engine)
     else
         return false;
     return true;
+}
+
+fn update_label() []const u8 {
+    return switch (state.update_phase) {
+        .idle => "Check for updates",
+        .checking => "Checking…",
+        .ready => state.update_text[0..state.update_text_len],
+        .installing => "Installing…",
+        .installed => "Restart to update",
+        .restarting => "Restarting…",
+        .current => "Up to date",
+        .failed => "Update failed · Retry",
+    };
+}
+
+fn request_update(engine: *ui.Engine) !void {
+    switch (state.update_phase) {
+        .checking, .installing, .restarting => return,
+        .ready => {
+            try ui.invoke(engine, @intFromEnum(UpdateRequest.install), "update_install", .{});
+            state.update_phase = .installing;
+        },
+        .installed => {
+            try ui.invoke(engine, @intFromEnum(UpdateRequest.restart), "update_restart", .{});
+            state.update_phase = .restarting;
+        },
+        .idle, .current, .failed => {
+            try ui.invoke(engine, @intFromEnum(UpdateRequest.check), "update_check", .{});
+            state.update_phase = .checking;
+        },
+    }
+    try render(engine);
+}
+
+fn update_resolved(engine: *ui.Engine, request: u32, ok: bool, payload: []const u8) !void {
+    if (!ok) {
+        std.log.warn("launcher update: {s}", .{payload});
+        state.update_phase = .failed;
+    } else switch (request) {
+        @intFromEnum(UpdateRequest.check) => {
+            const parsed = try std.json.parseFromSlice(?[]const u8, state.allocator, payload, .{});
+            defer parsed.deinit();
+            state.update_phase = if (parsed.value) |version| blk: {
+                const label = std.fmt.bufPrint(&state.update_text, "Install {s}", .{version}) catch
+                    std.fmt.bufPrint(&state.update_text, "Install update", .{}) catch unreachable;
+                state.update_text_len = label.len;
+                break :blk .ready;
+            } else .current;
+        },
+        @intFromEnum(UpdateRequest.install) => state.update_phase = .installed,
+        else => return,
+    }
+    try render(engine);
 }

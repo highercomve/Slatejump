@@ -1,0 +1,100 @@
+name: Build Slatejump
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ZIG_VERSION: '0.16.0'
+
+jobs:
+  linux:
+    name: Linux x86_64
+    runs-on: ubuntu-24.04
+    container: ghcr.io/archlinux/archlinux:latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build dependencies
+        run: pacman -Syu --noconfirm --needed git pkgconf gtk4 wayland wayland-protocols libxkbcommon libxtst libx11
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - run: zig build test -Doptimize=ReleaseSafe
+      - run: zig build -Doptimize=ReleaseSafe
+      - name: Package Linux installer and update
+        run: |
+          mkdir -p dist
+          tar -czf dist/slatejump-x86_64-linux.tar.gz \
+            scripts/install.sh scripts/slatejump assets/icon.png zig-out/bin/slatejump
+          gzip -n -c zig-out/bin/slatejump > dist/slatejump-x86_64-linux.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slatejump-linux
+          path: dist/
+          if-no-files-found: error
+
+  macos:
+    name: macOS Apple Silicon
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - run: zig build test -Doptimize=ReleaseSafe
+      - run: zig build package-app package-dmg -Doptimize=ReleaseSafe
+      - name: Package macOS installer and update
+        run: |
+          mkdir -p dist
+          cp zig-out/package/slatejump-*.dmg dist/
+          COPYFILE_DISABLE=1 tar -czf dist/slatejump-aarch64-macos.app.tar.gz \
+            -C zig-out/package Slatejump.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slatejump-macos
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Sign and publish release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: slatejump-*
+          path: dist
+          merge-multiple: true
+      - name: Sign Oriel update manifest
+        env:
+          SLATEJUMP_UPDATE_KEY: ${{ secrets.SLATEJUMP_UPDATE_KEY }}
+        run: bash scripts/sign-release.sh
+      - name: Publish tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum ./*.gz ./*.dmg ./latest.json > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --verify-tag --title "Slatejump $GITHUB_REF_NAME" --generate-notes

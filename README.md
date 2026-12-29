@@ -2,20 +2,28 @@
 
 <img src="assets/icon.png" width="112" height="112" alt="Slatejump logo">
 
-A keyboard-driven launcher for Hyprland. It uses Zig and compiled `.oriel` views and exits when dismissed or when an action succeeds.
+A keyboard-driven launcher for Hyprland and macOS. It uses Zig and compiled `.oriel` views and exits when dismissed or when an action succeeds.
 
-Slatejump runs with Cairo. Its startup script drops the session's GLX vendor override to avoid loading unused graphics libraries, and apps it opens receive the original graphics settings.
+On Linux, Slatejump runs with Cairo. Its startup script drops the session's GLX vendor override to avoid loading unused graphics libraries, and apps it opens receive the original graphics settings.
 
 | Key | Action |
 | --- | --- |
 | F1 | Search installed applications or enter a calculation such as `20% off 150` |
-| F2 | Search existing `cliphist` entries |
+| F2 | Search existing `cliphist` entries on Hyprland |
 | F3 | Search open Hyprland windows |
+| F4 | Check for updates, then install and restart |
 | Up / Down | Select a result |
 | Enter | Launch an app, copy a result, or focus a window |
 | Escape | Close the launcher |
 
-## Build and install
+## Install
+
+Download a package from [GitHub Releases](https://github.com/highercomve/Slatejump/releases).
+
+- **Linux x86_64.** Extract `slatejump-x86_64-linux.tar.gz` into an empty directory and run `./scripts/install.sh`. The installer places the launcher in `~/.local/bin/slatejump`. Install GTK 4 and gtk4-layer-shell using your system package manager.
+- **macOS Apple Silicon.** Open the DMG and copy Slatejump to `~/Applications`. Slatejump searches applications and evaluates calculations on macOS. The clipboard history and window providers use Hyprland tools.
+
+### Build from source on Linux
 
 Requires Zig 0.16.0, GTK 4, GIO, gtk4-layer-shell, and the `cliphist` and `wl-copy` tools for clipboard actions. Oriel is pinned in `build.zig.zon`.
 
@@ -40,6 +48,23 @@ bind = SUPER, SPACE, exec, ~/.local/bin/slatejump
 ```sh
 hyprctl reload
 ```
+
+### Build from source on macOS
+
+Install Zig 0.16.0 and the Xcode command-line tools, then run:
+
+```sh
+zig build test -Doptimize=ReleaseSafe
+zig build package-app package-dmg -Doptimize=ReleaseSafe
+```
+
+The app and disk image are under `zig-out/package`.
+
+## Updates and releases
+
+Press F4 or select **Check for updates** to check the latest GitHub release. Slatejump uses Oriel's updater to verify the signed manifest and package before replacing the installed executable on Linux or the app bundle on macOS. Select **Restart** to open the new version. Install Slatejump in a location your user can write to.
+
+GitHub Actions builds and tests Linux x86_64 and macOS Apple Silicon on every pull request and push to `main`. A tag that matches the version in `build.zig.zon`, such as `v0.2.0`, publishes both installers and a shared `latest.json` for Oriel. The release job signs the manifest using the `SLATEJUMP_UPDATE_KEY` repository secret. The matching public key is embedded in the launcher.
 
 ## Validation
 

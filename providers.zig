@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 
 const AppInfo = opaque {};
@@ -22,6 +23,7 @@ extern "glib-2.0" fn g_free(?*anyopaque) void;
 extern "gobject-2.0" fn g_object_unref(?*anyopaque) void;
 
 pub const Mode = enum { apps, clipboard, windows };
+pub const has_hyprland_providers = builtin.os.tag == .linux;
 pub const Entry = struct {
     title: []const u8,
     detail: []const u8 = "",
@@ -47,6 +49,10 @@ const command_timeout: std.Io.Timeout = .{
 const Source = union(Mode) { apps: void, clipboard: []const u8, windows: []const u8 };
 
 pub fn load(allocator: Allocator, io: std.Io, mode: Mode) !Catalog {
+    if (comptime builtin.os.tag == .macos) {
+        if (mode != .apps) return error.ProviderUnavailable;
+        return mac_apps(allocator, io);
+    }
     if (mode == .apps) return build_catalog(allocator, .apps);
     const output = switch (mode) {
         .apps => unreachable,
@@ -95,12 +101,51 @@ fn apps(arena: Allocator) ![]Entry {
             .value = try arena.dupe(u8, desktop_id),
         });
     }
-    std.mem.sort(Entry, entries.items, {}, struct {
-        fn less_than(_: void, a: Entry, b: Entry) bool {
-            return std.ascii.lessThanIgnoreCase(a.title, b.title);
-        }
-    }.less_than);
+    std.mem.sort(Entry, entries.items, {}, app_order);
     return entries.toOwnedSlice(arena);
+}
+
+fn app_order(_: void, a: Entry, b: Entry) bool {
+    return std.ascii.lessThanIgnoreCase(a.title, b.title);
+}
+
+fn mac_apps(allocator: Allocator, io: std.Io) !Catalog {
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    errdefer arena.deinit();
+    const owned = arena.allocator();
+    var entries: std.ArrayList(Entry) = .empty;
+    for ([_][]const u8{ "/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities" }) |path| {
+        try append_mac_apps(owned, io, path, &entries);
+    }
+    if (std.c.getenv("HOME")) |home| {
+        const path = try std.fs.path.join(allocator, &.{ std.mem.span(home), "Applications" });
+        defer allocator.free(path);
+        if (std.fs.path.isAbsolute(path)) try append_mac_apps(owned, io, path, &entries);
+    }
+    std.mem.sort(Entry, entries.items, {}, app_order);
+    const list = try entries.toOwnedSlice(owned);
+    return .{ .arena = arena, .entries = list };
+}
+
+fn append_mac_apps(arena: Allocator, io: std.Io, path: []const u8, entries: *std.ArrayList(Entry)) !void {
+    var dir = std.Io.Dir.openDirAbsolute(io, path, .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound, error.AccessDenied => return,
+        else => return err,
+    };
+    defer dir.close(io);
+    var iter = dir.iterate();
+    for (0..max_entries) |_| {
+        if (entries.items.len >= max_entries) return;
+        const item = (try iter.next(io)) orelse return;
+        const suffix = ".app";
+        if (item.kind != .directory and item.kind != .sym_link) continue;
+        if (!std.ascii.endsWithIgnoreCase(item.name, suffix) or item.name.len == suffix.len) continue;
+        const title = text(item.name[0 .. item.name.len - suffix.len], "Application");
+        try entries.append(arena, .{
+            .title = try arena.dupe(u8, title),
+            .value = try std.fs.path.join(arena, &.{ path, item.name }),
+        });
+    }
 }
 
 fn clipboard(arena: Allocator, output: []const u8) ![]Entry {
@@ -143,6 +188,12 @@ fn windows(allocator: Allocator, arena: Allocator, output: []const u8) ![]Entry 
 }
 
 pub fn activate(allocator: Allocator, io: std.Io, mode: Mode, value: []const u8) !void {
+    if (comptime builtin.os.tag == .macos) {
+        if (mode != .apps or !std.fs.path.isAbsolute(value)) return error.AppUnavailable;
+        const output = try capture(allocator, io, &.{ "/usr/bin/open", value }, 8192);
+        allocator.free(output);
+        return;
+    }
     switch (mode) {
         .apps => {
             const id = try allocator.dupeZ(u8, value);
@@ -216,7 +267,7 @@ fn capture(allocator: Allocator, io: std.Io, argv: []const []const u8, limit: us
 
 pub fn copy(io: std.Io, bytes: []const u8, mime: []const u8) !void {
     var child = try std.process.spawn(io, .{
-        .argv = &.{ "wl-copy", "--type", mime },
+        .argv = if (builtin.os.tag == .macos) &.{"/usr/bin/pbcopy"} else &.{ "wl-copy", "--type", mime },
         .stdin = .pipe,
         .stdout = .ignore,
         .stderr = .ignore,

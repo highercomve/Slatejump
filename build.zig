@@ -1,9 +1,10 @@
 const std = @import("std");
 const oriel = @import("oriel");
-const roots: []const []const u8 = &.{ "build.zig", "main.zig", "providers.zig", "calculator.zig" };
+const roots: []const []const u8 = &.{ "build.zig", "main.zig", "providers.zig", "calculator.zig", "updates.zig" };
 const generated: []const []const u8 = &.{ "zig-pkg", ".zig-cache", "zig-out" };
 
 pub fn build(b: *std.Build) void {
+    const package = @import("build.zig.zon");
     const target = oriel.resolveTarget(b, b.standardTargetOptions(.{}));
     const optimize = b.standardOptimizeOption(.{});
     const heap_leak_check = b.option(bool, "heap_leak_check", "Check launcher-owned allocations at shutdown") orelse false;
@@ -12,9 +13,9 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .zig_ui = true,
         .heap_leak_check = b.option(bool, "framework_heap_leak_check", "Also check Oriel's framework heap at shutdown") orelse false,
-        .layer_shell = true,
+        .layer_shell = target.result.os.tag == .linux,
         .tray = false,
-        .updater = false,
+        .updater = true,
         .media_server = false,
         .sql = false,
         .fs_watch = false,
@@ -23,29 +24,39 @@ pub fn build(b: *std.Build) void {
         .store = false,
         .menu = false,
         .network = false,
-        .share = false,
+        .share = target.result.os.tag == .macos,
         .video = false,
         .global_shortcut = false,
         .input = false,
         .clipboard = false,
     });
+    const app_id = "io.github.highercomve.Slatejump";
+    const options = b.addOptions();
+    options.addOption(bool, "heap_leak_check", heap_leak_check);
+    options.addOption([]const u8, "version", package.version);
+    options.addOption([]const u8, "app_id", app_id);
+    const ward = b.lazyDependency("zigward", .{ .target = target, .optimize = optimize });
+    var imports: std.ArrayList(std.Build.Module.Import) = .empty;
+    imports.append(b.allocator, .{ .name = "launcher_options", .module = options.createModule() }) catch @panic("out of memory");
+    if (heap_leak_check) {
+        if (ward) |ward_dep| imports.append(b.allocator, .{ .name = "zigward", .module = ward_dep.module("zigward") }) catch @panic("out of memory");
+    }
     const launcher = oriel.addApp(b, dep, .{
         .name = "slatejump",
         .root_source_file = b.path("main.zig"),
+        .imports = imports.items,
         .icon = b.path("assets/icon.png"),
         .frontend = .{ .dir = "views", .dist = ".", .dev = null, .types_path = null, .build_command = null, .install_command = null },
         .package = .{
-            .id = "io.github.highercomve.Slatejump",
+            .id = app_id,
             .name = "Slatejump",
-            .summary = "Keyboard launcher for Hyprland",
+            .summary = "Keyboard launcher for Hyprland and macOS",
             .categories = "Utility;",
-            .version = "0.1.0",
+            .version = package.version,
         },
+        .update_public_key = std.mem.trim(u8, @embedFile("assets/update-public-key.txt"), " \t\r\n"),
     });
-    link_gio(launcher.exe.root_module);
-    const options = b.addOptions();
-    options.addOption(bool, "heap_leak_check", heap_leak_check);
-    launcher.exe.root_module.addOptions("launcher_options", options);
+    if (target.result.os.tag == .linux) link_gio(launcher.exe.root_module);
 
     const tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("calculator.zig"),
@@ -55,18 +66,17 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Test expressions and provider ownership");
     test_step.dependOn(&b.addRunArtifact(tests).step);
 
-    if (b.lazyDependency("zigward", .{ .target = target, .optimize = optimize })) |ward| {
-        if (heap_leak_check) launcher.exe.root_module.addImport("zigward", ward.module("zigward"));
+    if (ward) |ward_dep| {
         const provider_tests = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path("providers.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{.{ .name = "zigward", .module = ward.module("zigward") }},
+            .imports = &.{.{ .name = "zigward", .module = ward_dep.module("zigward") }},
         }) });
-        link_gio(provider_tests.root_module);
+        if (target.result.os.tag == .linux) link_gio(provider_tests.root_module);
         test_step.dependOn(&b.addRunArtifact(provider_tests).step);
     }
-    if (b.lazyImport(@This(), "zigward")) |ward| ward.addCheckStep(b, .{
+    if (b.lazyImport(@This(), "zigward")) |ward_build| ward_build.addCheckStep(b, .{
         .roots = roots,
         .exclude = generated,
     });
@@ -77,6 +87,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "build", .paths = &.{"build.zig"} },
             .{ .name = "ui", .paths = &.{"main.zig"}, .thin = true },
             .{ .name = "providers", .paths = &.{"providers.zig"} },
+            .{ .name = "updater", .paths = &.{"updates.zig"} },
             .{ .name = "calculator", .paths = &.{"calculator.zig"} },
         },
     });
