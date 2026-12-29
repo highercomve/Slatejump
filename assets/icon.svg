@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Slatejump">
+  <title>Slatejump</title>
+  <path fill="#3D4BFF" d="M10 0H36V28H64V54A10 10 0 0 1 54 64H10A10 10 0 0 1 0 54V10A10 10 0 0 1 10 0Z"/>
+  <rect x="44" y="0" width="20" height="20" rx="5" fill="#FF6B3D"/>
+</svg>
