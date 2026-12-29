@@ -6,7 +6,8 @@ The Hyprland shortcut starts it with Cairo and drops the session's GLX vendor ov
 
 | Key | Action |
 | --- | --- |
-| Super+Shift+Space | Open the launcher |
+| Super+Space | Open Oriel Launcher |
+| Super+Ctrl+Enter | Open Rofi |
 | F1 | Search installed applications or enter a calculation such as `20% off 150` |
 | F2 | Search existing `cliphist` entries |
 | F3 | Search open Hyprland windows |
