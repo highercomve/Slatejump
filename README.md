@@ -17,51 +17,63 @@ On Linux, Slatejump runs with Cairo. Its startup script drops the session's GLX 
 | Enter | Launch an app, copy a result, or focus a window |
 | Escape | Close the launcher |
 
-## Install
+## Install from GitHub Releases
 
-Download and run [install.sh](https://github.com/highercomve/Slatejump/releases/latest/download/install.sh). It selects the package for your platform and verifies its SHA-256 checksum. On macOS it also verifies the app's code signature.
+The release installer supports **Linux x86_64** and **macOS Apple Silicon**. Run these commands in a terminal. [Download install.sh](https://github.com/highercomve/Slatejump/releases/latest/download/install.sh)
 
 ```sh
 curl -fLO https://github.com/highercomve/Slatejump/releases/latest/download/install.sh
 sh install.sh
 ```
 
-To install a specific release, pass its tag, for example `sh install.sh v0.2.6`.
+The script installs the latest published release for your platform and checks the package's SHA-256 checksum. On macOS it also verifies the app's code signature. To install a specific version, pass its release tag, for example `sh install.sh v0.2.6`.
 
-For a manual install, download a package from [GitHub Releases](https://github.com/highercomve/Slatejump/releases).
+### Launch on Linux
 
-- **Linux x86_64.** Extract `slatejump-x86_64-linux.tar.gz` into an empty directory and run `./scripts/install.sh`. The installer places the launcher in `~/.local/bin/slatejump`. Install GTK 4 and gtk4-layer-shell using your system package manager.
-- **macOS Apple Silicon.** Open the DMG and copy Slatejump to `~/Applications`. Grant Slatejump Accessibility permission to list and focus windows on macOS.
+Install GTK 4 through your system package manager. On compositors that support Wayland layer shell, install gtk4-layer-shell for the launcher overlay. Clipboard history uses `cliphist` and `wl-copy`.
 
-### Build from source on Linux
+Run `~/.local/bin/slatejump` or open Slatejump from your app menu. To bind **Super+Space** on Hyprland, use the example for your config format.
 
-Requires Zig 0.16.0, GTK 4, GIO, Wayland with `wayland-scanner`, and XCB. Install gtk4-layer-shell where supported, plus `cliphist` and `wl-copy` for clipboard actions. Oriel is pinned in `build.zig.zon`.
-
-```sh
-zig build test -Doptimize=ReleaseFast
-zig build -Doptimize=ReleaseFast
-./scripts/install.sh
-```
-
-Bind an unused shortcut or replace an existing launcher binding. For Lua-based Hyprland, add this binding.
+**Lua**
 
 ```lua
 hl.bind("SUPER + SPACE", hl.dsp.exec_cmd("~/.local/bin/slatejump"), { description = "Open Slatejump" })
 ```
 
-For Hyprlang, use this form.
+**Hyprlang**
 
 ```ini
 bind = SUPER, SPACE, exec, ~/.local/bin/slatejump
 ```
 
+After saving the binding, run `hyprctl reload`.
+
+### Launch on macOS
+
+Open `~/Applications/Slatejump.app` in Finder. To enable window switching, grant Slatejump access in **System Settings → Privacy & Security → Accessibility**, then reopen it.
+
+### Manual installation
+
+Download the package for your platform. [GitHub Releases](https://github.com/highercomve/Slatejump/releases)
+
+- **Linux x86_64.** Extract `slatejump-x86_64-linux.tar.gz` into an empty directory. From that directory, run `sh scripts/install.sh`.
+- **macOS Apple Silicon.** Open the DMG and drag Slatejump into `~/Applications`.
+
+## Build from source
+
+### Linux
+
+Requires Zig 0.16.0, GTK 4, GIO, Wayland with `wayland-scanner`, and XCB. Oriel is pinned in `build.zig.zon`.
+
 ```sh
-hyprctl reload
+zig build test -Doptimize=ReleaseFast
+zig build -Doptimize=ReleaseFast
+sh scripts/install.sh
 ```
 
-### Build from source on macOS
+### macOS
 
-Install Zig 0.16.0 and the Xcode command-line tools, then run:
+Install Zig 0.16.0 and the Xcode command-line tools, then run the build.
 
 ```sh
 zig build test -Doptimize=ReleaseSafe
@@ -85,8 +97,6 @@ mkdir -p ~/.local/share/gnome-shell/extensions
 cp -R gnome/slatejump-windows@highercomve.github.io ~/.local/share/gnome-shell/extensions/
 gnome-extensions enable slatejump-windows@highercomve.github.io
 ```
-
-On macOS, add Slatejump in **System Settings → Privacy & Security → Accessibility**, then reopen the launcher.
 
 ## Updates and releases
 
