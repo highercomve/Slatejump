@@ -66,7 +66,8 @@ const State = struct {
 
     fn change_mode(self: *State, mode: providers.Mode) !void {
         var message: []const u8 = "";
-        var other: ?providers.Catalog = if (mode == .apps) null else providers.load(self.allocator, self.io, mode) catch |err| blk: {
+        const app_entries = if (self.apps) |catalog| catalog.entries else &.{};
+        var other: ?providers.Catalog = if (mode == .apps) null else providers.load(self.allocator, self.io, mode, app_entries) catch |err| blk: {
             if (err == error.OutOfMemory) return err;
             std.log.warn("launcher source: {s}", .{@errorName(err)});
             message = providers.load_error_message(mode, err);
@@ -159,7 +160,7 @@ fn boot(engine: *ui.Engine) !void {
     if (comptime !providers.has_clipboard_history) {
         try ui.setVisible(&engine.tree, id("clipboard"), false);
     }
-    state.apps = try providers.load(state.allocator, state.io, .apps);
+    state.apps = try providers.load(state.allocator, state.io, .apps, &.{});
     try state.matches.ensureTotalCapacity(state.allocator, state.entries().len);
     try search(engine);
     engine.backend.add_timer(engine.backend.ctx, engine, 1, 10);
@@ -196,15 +197,6 @@ fn select_mode(engine: *ui.Engine, mode: providers.Mode) !void {
     try focus_search(engine, 0);
 }
 
-fn matches(entry: providers.Entry, query: []const u8) bool {
-    var words = std.mem.tokenizeAny(u8, query, spacing);
-    while (words.next()) |word| {
-        if (std.ascii.findIgnoreCase(entry.title, word) == null and
-            std.ascii.findIgnoreCase(entry.detail, word) == null) return false;
-    }
-    return true;
-}
-
 fn search(engine: *ui.Engine) !void {
     const query = std.mem.trim(u8, state.query[0..state.query_len], spacing);
     state.matches.clearRetainingCapacity();
@@ -219,7 +211,7 @@ fn search(engine: *ui.Engine) !void {
         };
         for (entries, 0..) |entry, index| {
             if (rank_apps and std.ascii.startsWithIgnoreCase(entry.title, query)) continue;
-            if (matches(entry, query)) state.matches.appendAssumeCapacity(index);
+            if (entry.matches(query)) state.matches.appendAssumeCapacity(index);
         }
     }
     state.result_len = 0;

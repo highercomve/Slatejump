@@ -33,11 +33,22 @@ pub const has_clipboard_history = builtin.os.tag == .linux;
 pub const Entry = struct {
     title: []const u8,
     detail: []const u8 = "",
+    app_name: []const u8 = "",
     icon: []const u8 = "",
     desktop_class: []const u8 = "",
     window_id: u32 = 0,
     clipboard_image: bool = false,
     value: []const u8,
+
+    pub fn matches(self: Entry, query: []const u8) bool {
+        var words = std.mem.tokenizeAny(u8, query, " \t\r\n");
+        while (words.next()) |word| {
+            if (std.ascii.findIgnoreCase(self.title, word) == null and
+                std.ascii.findIgnoreCase(self.detail, word) == null and
+                std.ascii.findIgnoreCase(self.app_name, word) == null) return false;
+        }
+        return true;
+    }
 };
 
 pub const Catalog = struct {
@@ -63,8 +74,8 @@ const command_timeout: std.Io.Timeout = .{
     .duration = .{ .raw = .fromMilliseconds(1200), .clock = .awake },
 };
 
-pub fn load(allocator: Allocator, io: std.Io, mode: Mode) !Catalog {
-    if (mode == .windows) return load_windows(allocator);
+pub fn load(allocator: Allocator, io: std.Io, mode: Mode, app_entries: []const Entry) !Catalog {
+    if (mode == .windows) return load_windows(allocator, app_entries);
     if (comptime builtin.os.tag == .macos) {
         if (mode != .apps) return error.ProviderUnavailable;
         return mac_apps(allocator, io);
@@ -93,13 +104,13 @@ pub fn load_error_message(mode: Mode, err: anyerror) []const u8 {
     return "Window switching is unavailable in this session";
 }
 
-fn load_windows(allocator: Allocator) !Catalog {
+fn load_windows(allocator: Allocator, app_entries: []const Entry) !Catalog {
     var source = try windows_native.Source.load(allocator);
     errdefer source.deinit();
     var arena: std.heap.ArenaAllocator = .init(allocator);
     errdefer arena.deinit();
     const owned = arena.allocator();
-    const entries = try window_entries(owned, try source.list(owned));
+    const entries = try window_entries(owned, try source.list(owned), if (builtin.os.tag == .linux) app_entries else &.{});
     return .{ .arena = arena, .entries = entries, .window_source = source };
 }
 
@@ -230,12 +241,15 @@ fn clipboard_image_info(summary: []const u8) ?ClipboardImageInfo {
     return .{ .format = format, .dimensions = dimensions };
 }
 
-fn window_entries(arena: Allocator, windows: []const windows_native.Window) ![]Entry {
+fn window_entries(arena: Allocator, windows: []const windows_native.Window, app_entries: []const Entry) ![]Entry {
     const entries = try arena.alloc(Entry, windows.len);
     for (windows, entries) |window, *entry| {
+        const app_id = text(window.app, "");
+        const app = window_app(app_entries, desktop_key(app_id), false);
         entry.* = .{
             .title = text(window.title, text(window.app, "Window")),
-            .detail = text(window.app, ""),
+            .detail = app_id,
+            .app_name = if (app) |match| try arena.dupe(u8, match.title) else "",
             .value = "",
             .window_id = window.id,
             .icon = window.icon,
@@ -246,26 +260,29 @@ fn window_entries(arena: Allocator, windows: []const windows_native.Window) ![]E
 
 pub fn window_icon(entries: []const Entry, window: Entry) []const u8 {
     if (window.icon.len != 0) return window.icon;
-    const class = if (std.ascii.endsWithIgnoreCase(window.detail, ".desktop"))
-        window.detail[0 .. window.detail.len - ".desktop".len]
-    else
-        window.detail;
-    if (class.len == 0) return "";
-    var suffix_match: []const u8 = "";
+    const class = desktop_key(window.detail);
+    return if (window_app(entries, class, true)) |app| app.icon else class;
+}
+
+fn desktop_key(id: []const u8) []const u8 {
+    return if (std.ascii.endsWithIgnoreCase(id, ".desktop")) id[0 .. id.len - ".desktop".len] else id;
+}
+
+fn window_app(entries: []const Entry, class: []const u8, require_icon: bool) ?Entry {
+    if (class.len == 0) return null;
+    var class_match: ?Entry = null;
+    var suffix_match: ?Entry = null;
     for (entries) |entry| {
-        if (entry.icon.len == 0) continue;
-        const desktop_id = if (std.ascii.endsWithIgnoreCase(entry.value, ".desktop"))
-            entry.value[0 .. entry.value.len - ".desktop".len]
-        else
-            entry.value;
-        if (std.ascii.eqlIgnoreCase(class, desktop_id) or std.ascii.eqlIgnoreCase(class, entry.desktop_class))
-            return entry.icon;
-        if (suffix_match.len == 0) {
+        if (require_icon and entry.icon.len == 0) continue;
+        const desktop_id = desktop_key(entry.value);
+        if (std.ascii.eqlIgnoreCase(class, desktop_id)) return entry;
+        if (class_match == null and std.ascii.eqlIgnoreCase(class, entry.desktop_class)) class_match = entry;
+        if (suffix_match == null) {
             const separator = std.mem.lastIndexOfScalar(u8, desktop_id, '.') orelse continue;
-            if (std.ascii.eqlIgnoreCase(class, desktop_id[separator + 1 ..])) suffix_match = entry.icon;
+            if (std.ascii.eqlIgnoreCase(class, desktop_id[separator + 1 ..])) suffix_match = entry;
         }
     }
-    return if (suffix_match.len != 0) suffix_match else class;
+    return class_match orelse suffix_match;
 }
 
 pub fn activate(allocator: Allocator, io: std.Io, mode: Mode, value: []const u8) !void {
@@ -373,9 +390,31 @@ test "window entries preserve the native window ID even when titles match" {
     const entries = try window_entries(arena.allocator(), &.{
         .{ .id = 11, .title = "Notes", .app = "Editor" },
         .{ .id = 12, .title = "Notes", .app = "Editor" },
-    });
+    }, &.{});
     try std.testing.expectEqual(@as(u32, 11), entries[0].window_id);
     try std.testing.expectEqual(@as(u32, 12), entries[1].window_id);
+}
+
+test "window search matches display name, title, and reported app ID" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const entries = try window_entries(arena.allocator(), &.{
+        .{ .id = 11, .title = "Sprint planning", .app = "org.example.Chat.desktop" },
+        .{ .id = 12, .title = "Notes", .app = "SketchClass" },
+        .{ .id = 13, .title = "Scratchpad", .app = "UnknownClass" },
+    }, &.{
+        .{ .title = "Other Chat", .value = "other.desktop", .desktop_class = "org.example.Chat" },
+        .{ .title = "Team Messages", .value = "org.example.Chat.desktop" },
+        .{ .title = "Drawing Board", .value = "org.example.Sketch.desktop", .desktop_class = "SketchClass" },
+    });
+    try std.testing.expect(entries[0].matches("team messages"));
+    try std.testing.expect(entries[0].matches("sprint messages"));
+    try std.testing.expect(entries[0].matches("org.example.chat"));
+    try std.testing.expect(!entries[0].matches("other chat"));
+    try std.testing.expect(!entries[0].matches("planning drawing"));
+    try std.testing.expect(entries[1].matches("drawing notes"));
+    try std.testing.expect(entries[2].matches("scratchpad unknownclass"));
+    try std.testing.expectEqual(@as(u32, 11), entries[0].window_id);
 }
 
 test "window icons prefer an exact desktop match over a suffix match" {

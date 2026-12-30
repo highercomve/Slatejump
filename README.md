@@ -119,7 +119,7 @@ Open Clipboard with F2 or Tab. Move through the results with the arrow keys or c
 
 ## Window switching
 
-Use Tab to reach Windows, search for a window, and press Enter to focus that exact window. Slatejump uses the Wayland foreign toplevel management protocol on Hyprland, Sway, and compatible compositors, EWMH on X11, and the Accessibility API on macOS.
+Use Tab or F3 to reach Windows. Search by window title, app display name, or a combination, then press Enter to focus the selected window. On Linux, Slatejump looks up display names in the installed desktop entries and also searches the reported app ID or window class. It uses the Wayland foreign toplevel management protocol on Hyprland, Sway, and compatible compositors, EWMH on X11, and the Accessibility API on macOS.
 
 GNOME Wayland uses the bundled Shell extension. Copy it into your user extensions directory, sign out and back in, and enable it.
 
@@ -133,7 +133,7 @@ gnome-extensions enable slatejump-windows@highercomve.github.io
 
 Press F4 or select **Check for updates** to check the latest GitHub release. Slatejump uses Oriel's updater to verify the signed manifest and package before replacing the installed executable on Linux or the app bundle on macOS. Select **Restart** to open the new version. Install Slatejump in a location your user can write to.
 
-GitHub Actions builds and tests Linux x86_64 and macOS Apple Silicon on every pull request and push to `main`. A tag that matches the version in `build.zig.zon`, such as `v0.2.12`, publishes both installers and a shared `latest.json` for Oriel. The release job signs the manifest using the `SLATEJUMP_UPDATE_KEY` repository secret. The matching public key is embedded in the launcher.
+GitHub Actions builds and tests Linux x86_64 and macOS Apple Silicon on every pull request and push to `main`. A tag that matches the version in `build.zig.zon`, such as `v0.2.13`, publishes both installers and a shared `latest.json` for Oriel. The release job signs the manifest using the `SLATEJUMP_UPDATE_KEY` repository secret. The matching public key is embedded in the launcher.
 
 ## Validation
 
