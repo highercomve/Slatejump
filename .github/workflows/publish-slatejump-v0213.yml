@@ -1,4 +1,4 @@
-name: Publish verified Slatejump v0.2.12 packages
+name: Publish verified Slatejump v0.2.13 packages
 
 on:
   push:
@@ -15,26 +15,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: v0.2.12
+          ref: v0.2.13
           persist-credentials: false
       - uses: mlugg/setup-zig@v2
         with:
           version: '0.16.0'
       - name: Download the draft packages
         run: |
-          test "$(gh release view v0.2.12 --json isDraft -q .isDraft)" = true
-          gh release download v0.2.12 --pattern '*.gz' --pattern '*.dmg' --dir dist
-          test -s dist/slatejump-0.2.12.dmg
+          test "$(gh release view v0.2.13 --json isDraft -q .isDraft)" = true
+          gh release download v0.2.13 --pattern '*.gz' --pattern '*.dmg' --dir dist
+          test -s dist/slatejump-0.2.13.dmg
           test -s dist/slatejump-aarch64-macos.app.tar.gz
           test -s dist/slatejump-x86_64-linux.gz
           test -s dist/slatejump-x86_64-linux.tar.gz
       - name: Sign the updater manifest
         env:
           SLATEJUMP_UPDATE_KEY: ${{ secrets.SLATEJUMP_UPDATE_KEY }}
-        run: GITHUB_REF_NAME=v0.2.12 bash scripts/sign-release.sh
+        run: GITHUB_REF_NAME=v0.2.13 bash scripts/sign-release.sh
       - name: Publish the complete release
         run: |
           cp install.sh dist/
           (cd dist && sha256sum ./*.gz ./*.dmg ./latest.json ./install.sh > SHA256SUMS)
-          gh release upload v0.2.12 dist/SHA256SUMS dist/latest.json dist/install.sh
-          gh release edit v0.2.12 --draft=false --latest
+          gh release upload v0.2.13 dist/SHA256SUMS dist/latest.json dist/install.sh
+          gh release edit v0.2.13 --draft=false --latest
