@@ -148,3 +148,7 @@ GSK_RENDERER=cairo zig-out/heap-check/bin/slatejump
 ZigAtlas writes the project dependency and diagnostics report under `zig-out/atlas`. Zigward's `ward-check` step runs the ZigAtlas static analyzer on the same source files and writes its report under `zig-out/ward-check`. Zigward also runs the provider allocation-failure test as part of `zig build test`. The diagnostic launcher checks its own Zig allocations after the window closes.
 
 Add `-Dframework_heap_leak_check=true` to check Oriel's heap separately. For a development build of Oriel, point the `.oriel` entry in `build.zig.zon` at that checkout.
+
+## License
+
+Slatejump is released under the [MIT license](LICENSE).
